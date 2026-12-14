@@ -11,6 +11,7 @@ from backend.characters.studio import router as character_router
 from backend.laboratory.actor import router as laboratory_router
 from backend.voice.routes import router as voice_router
 from backend.voice.speech import router as speech_router
+from backend.voice.cues import router as cues_router
 from backend.core.database import make_engine, schema_ready
 
 logger = logging.getLogger("bebox")
@@ -36,6 +37,7 @@ def create_app(settings: Settings | None = None):
     app.include_router(laboratory_router)
     app.include_router(voice_router)
     app.include_router(speech_router)
+    app.include_router(cues_router)
 
     @app.get("/health/live")
     def live():
