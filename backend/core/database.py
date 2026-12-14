@@ -48,5 +48,5 @@ def schema_ready(engine):
         expected = set(ScriptDirectory.from_config(migration_config()).get_heads())
         return (
             bool(expected) and actual == expected
-            and {"app_metadata", "director_sessions", "director_displays", "scene_templates", "character_templates", "npc_voice_profiles", "audio_cues", "audio_cue_uses", "world_runs", "world_actors", "world_items", "world_inventory", "world_events", "world_perceptions", "world_actor_bindings", "world_sheets", "world_combats", "world_maps", "art_assets", "world_clocks", "world_locations", "world_visits", "world_encounters", "world_cue_uses", "world_story_events", "world_quests", "world_documents"}.issubset(inspect(connection).get_table_names())
+            and {"app_metadata", "director_sessions", "director_displays", "scene_templates", "character_templates", "npc_voice_profiles", "audio_cues", "audio_cue_uses", "world_runs", "world_actors", "world_items", "world_inventory", "world_events", "world_perceptions", "world_actor_bindings", "world_sheets", "world_combats", "world_maps", "art_assets", "world_clocks", "world_locations", "world_visits", "world_encounters", "world_cue_uses", "world_story_events", "world_quests", "world_documents", "world_campaign_sessions"}.issubset(inspect(connection).get_table_names())
         )
