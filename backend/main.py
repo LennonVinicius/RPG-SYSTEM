@@ -7,6 +7,7 @@ from backend.core.config import Settings
 from backend.director.demo import router as demo_router
 from backend.director.live import router as live_router
 from backend.cinema.library import router as library_router
+from backend.characters.studio import router as character_router
 from backend.core.database import make_engine, schema_ready
 
 logger = logging.getLogger("bebox")
@@ -28,6 +29,7 @@ def create_app(settings: Settings | None = None):
     app.include_router(demo_router)
     app.include_router(live_router)
     app.include_router(library_router)
+    app.include_router(character_router)
 
     @app.get("/health/live")
     def live():
