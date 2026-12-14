@@ -16,6 +16,7 @@ from backend.world.sandbox import router as world_router
 from backend.world.dialogue import router as dialogue_router
 from backend.world.actions import router as actions_router
 from backend.combat.tracker import router as combat_router
+from backend.maps.tracker import router as map_router
 from backend.core.database import make_engine, schema_ready
 
 logger = logging.getLogger("bebox")
@@ -46,6 +47,7 @@ def create_app(settings: Settings | None = None):
     app.include_router(dialogue_router)
     app.include_router(actions_router)
     app.include_router(combat_router)
+    app.include_router(map_router)
 
     @app.get("/health/live")
     def live():

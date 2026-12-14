@@ -33,8 +33,23 @@ class SceneContent(BaseModel):
     items: list[str] = Field(max_length=20)
 
 
+AreaId = Literal["entrance", "hall", "counter", "exit"]
+
+
+class MapMarker(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    name: str = Field(max_length=100)
+    area: AreaId
+
+
+class PublicMap(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    markers: list[MapMarker] = Field(max_length=32)
+
+
 class PublicSnapshot(Snapshot):
     content: SceneContent | None = None
+    map_view: PublicMap | None = None
 
 
 class Publish(BaseModel):
