@@ -170,3 +170,144 @@ def transfer(request: Request, wid: str, body: Transfer):
             return reply({'sequence':sequence,'replayed':False,'success':body.success})
     except SQLAlchemyError:
         raise HTTPException(503, 'Database unavailable; retry with same request id') from None
+
+
+class ResolvedAction(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True)
+    request_id: Annotated[str, StringConstraints(min_length=36, max_length=36)]
+    confirmed: Literal[True]
+
+
+class Purchase(ResolvedAction):
+    buyer: Identifier
+    seller: Identifier
+    item: Identifier
+    quantity: int = Field(ge=1, le=MAX_QUANTITY)
+    unit_price: int = Field(ge=1, le=MAX_QUANTITY)
+    witnesses: list[Identifier] = Field(default_factory=list, max_length=12)
+
+
+class Inspection(ResolvedAction):
+    actor_id: Identifier
+    item: Identifier
+
+
+def checked_uuid(value):
+    try:
+        if str(UUID(value)) == value:
+            return
+    except ValueError:
+        pass
+    raise HTTPException(422, 'Invalid request id')
+
+
+def previous_event(conn, wid, rid, expected):
+    row = conn.execute(text('SELECT sequence,payload FROM world_events WHERE world_id=:w AND request_id=:r'), {'w': wid, 'r': rid}).one_or_none()
+    if row:
+        data = json.loads(row.payload)
+        if data.get('request') != expected:
+            raise HTTPException(409, 'Request id already used for different action')
+        return {'sequence': row.sequence, 'replayed': True, **data['result']}
+    return None
+
+
+def append_event(conn, wid, rid, payload, observers):
+    sequence = conn.execute(text('SELECT coalesce(max(sequence),0)+1 FROM world_events WHERE world_id=:w'), {'w': wid}).scalar_one()
+    conn.execute(text('INSERT INTO world_events VALUES (:w,:r,:s,:p)'), {'w': wid, 'r': rid, 's': sequence, 'p': json.dumps(payload, ensure_ascii=False, sort_keys=True)})
+    for aid, description in observers.items():
+        conn.execute(text('INSERT INTO world_perceptions VALUES (:w,:a,:r,:d)'), {'w': wid, 'a': aid, 'r': rid, 'd': description})
+    return {'sequence': sequence, 'replayed': False, **payload['result']}
+
+
+def item_name(conn, wid, iid):
+    name = conn.execute(text('SELECT name FROM world_items WHERE world_id=:w AND id=:i'), {'w': wid, 'i': iid}).scalar_one_or_none()
+    if name is None:
+        raise HTTPException(404, 'Item not found')
+    return name
+
+
+def move_stock(conn, wid, source, destination, item, quantity):
+    if qty(conn, wid, destination, item) + quantity > MAX_QUANTITY:
+        raise HTTPException(409, 'Destination quantity limit')
+    changed = conn.execute(text('UPDATE world_inventory SET quantity=quantity-:q WHERE world_id=:w AND actor_id=:a AND item_id=:i AND quantity>=:q'), {'w': wid, 'a': source, 'i': item, 'q': quantity})
+    if changed.rowcount != 1:
+        raise HTTPException(409, 'Insufficient inventory')
+    conn.execute(text('INSERT INTO world_inventory VALUES (:w,:a,:i,:q) ON CONFLICT(world_id,actor_id,item_id) DO UPDATE SET quantity=quantity+excluded.quantity'), {'w': wid, 'a': destination, 'i': item, 'q': quantity})
+
+
+@router.post(BASE + '/{wid}/purchase')
+def purchase(request: Request, wid: str, body: Purchase):
+    local_only(request)
+    checked_uuid(body.request_id)
+    total = body.quantity * body.unit_price
+    if body.buyer == body.seller or body.item == 'coin' or total > MAX_QUANTITY or len(set(body.witnesses)) != len(body.witnesses):
+        raise HTTPException(422, 'Invalid purchase')
+    proposed = {**body.model_dump(), 'kind': 'purchase', 'witnesses': sorted(body.witnesses)}
+    try:
+        with request.app.state.engine.begin() as conn:
+            master(conn, request)
+            world(conn, wid)
+            replay = previous_event(conn, wid, body.request_id, proposed)
+            if replay is not None:
+                return reply(replay)
+            buyer, seller = actor(conn, wid, body.buyer), actor(conn, wid, body.seller)
+            name = item_name(conn, wid, body.item)
+            for aid in body.witnesses:
+                actor(conn, wid, aid)
+            # Both legs and the event use a single transaction. An error rolls back both.
+            move_stock(conn, wid, body.buyer, body.seller, 'coin', total)
+            move_stock(conn, wid, body.seller, body.buyer, body.item, body.quantity)
+            description = f'{buyer.name} comprou {body.quantity} de {name} de {seller.name} por {total} moedas.'
+            return reply(append_event(conn, wid, body.request_id, {'kind': 'purchase', 'request': proposed, 'result': {'success': True, 'total': total}}, {aid: description for aid in set(body.witnesses) | {body.buyer, body.seller}}))
+    except SQLAlchemyError:
+        raise HTTPException(503, 'Database unavailable; retry with same request id') from None
+
+
+def expected_quantity(conn, wid, aid, iid):
+    # The fixed sandbox seed is the only initial baseline. Do NOT use current stock.
+    expected = {('hero', 'coin'): 20, ('merchant', 'coin'): 100, ('merchant', 'map'): 1}.get((aid, iid), 0)
+    rows = conn.execute(text('SELECT e.payload FROM world_perceptions p JOIN world_events e ON e.world_id=p.world_id AND e.request_id=p.request_id WHERE p.world_id=:w AND p.actor_id=:a ORDER BY e.sequence'), {'w': wid, 'a': aid})
+    for row in rows:
+        event = json.loads(row.payload)
+        kind = event['kind']
+        if kind == 'inspection':
+            if event['request']['item'] == iid and event['request']['actor_id'] == aid:
+                expected = event['result']['observed_quantity']
+        elif kind == 'purchase':
+            p = event['request']
+            if iid == 'coin':
+                delta = -event['result']['total'] if aid == p['buyer'] else event['result']['total'] if aid == p['seller'] else 0
+            elif iid == p['item']:
+                delta = p['quantity'] if aid == p['buyer'] else -p['quantity'] if aid == p['seller'] else 0
+            else:
+                delta = 0
+            expected += delta
+        elif kind in ('gift', 'theft') and event['success'] and event['item'] == iid:
+            expected += event['quantity'] if aid == event['destination'] else -event['quantity'] if aid == event['source'] else 0
+    return expected
+
+
+@router.post(BASE + '/{wid}/inspect')
+def inspect_inventory(request: Request, wid: str, body: Inspection):
+    local_only(request)
+    checked_uuid(body.request_id)
+    proposed = {**body.model_dump(), 'kind': 'inspection'}
+    try:
+        with request.app.state.engine.begin() as conn:
+            master(conn, request)
+            world(conn, wid)
+            replay = previous_event(conn, wid, body.request_id, proposed)
+            if replay is not None:
+                return reply(replay)
+            a = actor(conn, wid, body.actor_id)
+            name = item_name(conn, wid, body.item)
+            expected = expected_quantity(conn, wid, body.actor_id, body.item)
+            actual = qty(conn, wid, body.actor_id, body.item)
+            difference = actual - expected
+            description = f'{a.name} conferiu os próprios pertences: {name}, quantidade observada {actual}, esperada {expected}.'
+            if difference:
+                description += f' Diferença de {difference:+d}; a conferência não identifica sua causa.'
+            result = {'observed_quantity': actual, 'expected_quantity': expected, 'difference': difference}
+            return reply(append_event(conn, wid, body.request_id, {'kind': 'inspection', 'request': proposed, 'result': result}, {body.actor_id: description}))
+    except SQLAlchemyError:
+        raise HTTPException(503, 'Database unavailable; retry with same request id') from None

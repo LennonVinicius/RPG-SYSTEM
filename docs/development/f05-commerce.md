@@ -1,0 +1,11 @@
+# F05-B / F09-B / F13-A — Comércio e conferência de inventário
+Base 22d4c83a1c0d50c85a7209406f20e621e2fcb7fa; CI anterior 49382301690 success. Fases parciais.
+
+## Entrega
+POST /api/v1/director/worlds/{wid}/purchase, /inspect e controles na interface /studio/world. Compra confirmada pelo mestre com preço inteiro positivo, quantidade, vendedor/comprador distintos e testemunhas opcionais. Moedas, mercadoria, evento e percepções gravados na mesma transação, rollback de ambas as pernas em erro. Requisições idempotentes com UUID compartilhado no registro de eventos, conflitos de payload rejeitados. Concorrência SQLite: uma compra vence, outra pode retornar 409 ou 503 (retry com mesmo UUID).
+Conferência dos próprios pertences compara saldo real observado com expectativa obtida do estoque inicial fixo do sandbox e apenas eventos percebidos pelo ator, incluindo compras, transferências e conferências anteriores. A nova observação não identifica causa ou culpado. Não altera estoque. Não lê eventos ocultos para calcular expectativa. Após conferir, a expectativa se ajusta ao saldo observado. Sem migração nova: usa world_events/perceptions existentes com envelopes request/result para novas ações.
+UI mantém confirmação manual e retry de ação pendente. Campos irrelevantes para inspeção ainda aparecem. Preço escolhido pelo mestre, não cotação automática, sem regra de negociação nem decisão por IA.
+
+## Evidência
+Cópia local Linux/Python 3.13.5, dependências existentes: base 46 passed in 2.91s; após implementação 51 passed in 3.26s, node --check frontend/demo/world.js PASS. Cinco testes novos: compra atômica e idempotente, rollback de estoque/pagamento, perda oculta com conferência (real 85, esperado 115), furto observado e entrega alterando expectativa, disputa concorrente do último item com retry. Sem teste visual/browser, modelos reais ou LAN. Estoque e personagens fictícios, sem campanha real.
+Pendentes: baseline de conhecimento persistido para mundos editáveis, regras oficiais, ligação NPC-template/instância e contexto dinâmico da IA, observações parciais/rumores, catálogo de preços e negociações, undo, limites de histórico e isolamento de campanhas. Não homologar fases completas.
