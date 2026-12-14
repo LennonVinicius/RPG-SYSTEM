@@ -33,7 +33,8 @@ class SceneContent(BaseModel):
     items: list[str] = Field(max_length=20)
 
 
-AreaId = Literal["entrance", "hall", "counter", "exit"]
+from backend.maps.layout import AreaId, Area
+
 
 
 class MapMarker(BaseModel):
@@ -45,6 +46,8 @@ class MapMarker(BaseModel):
 class PublicMap(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     markers: list[MapMarker] = Field(max_length=32)
+    areas: list[Area] | None = Field(default=None, max_length=16)
+    edges: list[list[AreaId]] | None = Field(default=None, max_length=60)
 
 
 class PublicSnapshot(Snapshot):
