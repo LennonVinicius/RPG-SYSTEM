@@ -1,0 +1,41 @@
+from contextlib import asynccontextmanager
+import logging
+from fastapi import FastAPI
+from fastapi.responses import JSONResponse
+from sqlalchemy.exc import SQLAlchemyError
+from backend.core.config import Settings
+from backend.core.database import make_engine, schema_ready
+
+logger = logging.getLogger("bebox")
+
+
+def create_app(settings: Settings | None = None):
+    settings = settings or Settings.from_env()
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        app.state.engine = make_engine(settings)
+        try:
+            yield
+        finally:
+            app.state.engine.dispose()
+
+    app = FastAPI(title="Bebox RPG", version="0.1.0", lifespan=lifespan)
+
+    @app.get("/health/live")
+    def live():
+        return {"status": "ok"}
+
+    @app.get("/health/ready")
+    def ready():
+        try:
+            if settings.database.is_file() and schema_ready(app.state.engine):
+                return {"status": "ready"}
+        except SQLAlchemyError:
+            logger.warning("Database readiness check failed")
+        return JSONResponse(status_code=503, content={"status": "not_ready"})
+
+    return app
+
+
+app = create_app()
