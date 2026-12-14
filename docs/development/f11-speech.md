@@ -1,0 +1,17 @@
+# F11-B — Entrada de fala e áudios preparados
+
+Base 4b735b915a21ca270139f1fa25b443825fc49acf. CI anterior 49375265300 concluída com sucesso. F11 parcial.
+
+## Entrega
+/laboratory/speech: gravação manual por AudioWorklet, parada explícita ou após 20 segundos, conversão PCM WAV mono, envio explícito, revisão do texto e transferência ao laboratório por sessionStorage (consumido ao abrir a página). Também aceita WAV local dentro dos limites. Sem gravação contínua, sem envio automático à IA, sem publicação de transcrição nas telas. Player de arquivo local já produzido (inclusive ElevenLabs), limitado a 25 MiB, sem upload nem persistência de biblioteca. Reprodução manual; arquivo fica no dispositivo.
+
+API restrita ao mestre local, autenticação antes/depois da transcrição; limite de upload 2.000.000 bytes, PCM mono 16 bit 8–48 kHz, 20 segundos, texto até 500 caracteres. Adaptador opcional Faster Whisper em subprocesso sem shell, CPU INT8, 4 threads, beam_size=1, idioma pt, VAD, modelo local, ambiente offline, timeout 60s, uma transcrição por processo. Arquivos temporários removidos ao final normal/erro; parada abrupta do processo ainda pode deixar temporários. A gravação no navegador requer contexto seguro e permissão do usuário, preferir localhost. Não é homologação de microfone ou modelo real.
+
+## Instalação experimental
+Criar venv opcional .venv-whisper com versão Python suportada pelo Faster Whisper; instalar faster-whisper nesse ambiente, baixar explicitamente modelo multilíngue tiny/base em formato CTranslate2 (não .en). Garantir model.bin, config.json e tokenizer.json no diretório local. Configurar BEBOX_WHISPER_PYTHON com caminho absoluto do interpretador e BEBOX_WHISPER_MODEL com diretório absoluto do modelo. Conferir licenças e compatibilidade das versões antes de distribuir. Rodar offline após instalação/download. Referência: https://github.com/SYSTRAN/faster-whisper. Iniciar aplicação normalmente, criar sessão, abrir laboratório > Microfone e áudios preparados. Sem engine, modo texto manual continua.
+
+## ElevenLabs opcional
+Estratégia híbrida: áudios produzidos antecipadamente e armazenados localmente para cenas e personagens importantes; TTS local e interpretação humana no improviso. Não usar ElevenLabs para transcrever toda a mesa. Futuras tarefas: biblioteca persistente com metadados/licença, associação a NPC/cena/expressão, preview e publicação com áudio sincronizado; eventual API opcional, chave em configuração privada, orçamento explícito e confirmação antes de consumir créditos, limites rígidos, nenhuma cobrança automática ou uso externo de segredos da campanha. Nenhuma chave, saldo pessoal ou gravação versionada; nenhuma requisição paga executada nesta rodada. Verificar plano, preço e validade dos créditos antes de usar. Referência: https://elevenlabs.io/pricing.
+
+## Evidência
+Cópia local Linux Python 3.13.5: base 37 passed em 2,35s; após implementação python -m pytest -q => 40 passed in 2.20s. Três testes novos cobrem autenticação, transcrição simulada, limpeza de arquivo, revisão privada, limites WAV, falha do adaptador e fallback. node --check speech.js, capture.js e laboratory.js: PASS. Faster Whisper ausente, subprocesso simulado; sem transcrição real, browser E2E ou microfone físico. Testar hardware alvo, qualidade PT-BR e latência, coordenar recursos STT/LLM/TTS; sincronização de voz, biblioteca de clipes persistente e diálogos com memória ainda pendentes.
