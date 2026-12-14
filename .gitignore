@@ -16,3 +16,6 @@ dist/
 !/models/.gitkeep
 /assets/*/*
 !/assets/*/.gitkeep
+
+/backups/
+.bebox-backup-*

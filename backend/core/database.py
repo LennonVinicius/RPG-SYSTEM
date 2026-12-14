@@ -1,4 +1,4 @@
-from sqlalchemy import URL, create_engine, event
+from sqlalchemy import URL, create_engine, event, inspect
 from alembic import command
 from alembic.config import Config
 from alembic.migration import MigrationContext
@@ -11,10 +11,15 @@ def make_engine(settings: Settings):
 
     @event.listens_for(engine, "connect")
     def configure(connection, _):
+        connection.isolation_level = None
         cursor = connection.cursor()
         cursor.execute("PRAGMA foreign_keys=ON")
         cursor.execute("PRAGMA busy_timeout=5000")
         cursor.close()
+
+    @event.listens_for(engine, "begin")
+    def begin(connection):
+        connection.exec_driver_sql("BEGIN")
 
     return engine
 
@@ -41,4 +46,7 @@ def schema_ready(engine):
     with engine.connect() as connection:
         actual = set(MigrationContext.configure(connection).get_current_heads())
         expected = set(ScriptDirectory.from_config(migration_config()).get_heads())
-        return bool(expected) and actual == expected
+        return (
+            bool(expected) and actual == expected
+            and inspect(connection).has_table("app_metadata")
+        )
