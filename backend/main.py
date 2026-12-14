@@ -19,6 +19,7 @@ from backend.combat.tracker import router as combat_router
 from backend.maps.tracker import router as map_router
 from backend.cinema.art import router as art_router
 from backend.world.clock import router as clock_router
+from backend.world.journey import router as journey_router
 from backend.core.database import make_engine, schema_ready
 
 logger = logging.getLogger("bebox")
@@ -52,6 +53,7 @@ def create_app(settings: Settings | None = None):
     app.include_router(map_router)
     app.include_router(art_router)
     app.include_router(clock_router)
+    app.include_router(journey_router)
 
     @app.get("/health/live")
     def live():
