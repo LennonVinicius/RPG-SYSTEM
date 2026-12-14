@@ -1,7 +1,8 @@
 # Roadmap
 
 - [x] Inicializar repositório.
-- [ ] Estrutura inicial e documentação verificadas.
+- [x] Estrutura inicial e documentação publicadas (estrutura, não funcionalidade).
+- [x] Plano diretor e especificação dos prompts publicados; aguardam revisão e implementação.
 - [ ] Validar UX do controlador e exibições com protótipo.
 - [ ] Fundação Python e testes.
 - [ ] Rotas, pareamento e sincronização segura.
@@ -14,3 +15,11 @@
 - [ ] Testar três configurações físicas e desempenho real.
 
 Nenhum modelo ou regra está homologado. Revisar referências open source e licenças antes de incorporar código.
+
+## Documentos de execução
+- [Plano diretor: fases F00–F18 e critérios de aceite](master-plan.md)
+- [Prompts, contratos de IA e casos adversariais](ai-prompts.md)
+- [Biblioteca de cenas prontas](scene-library.md)
+- [Rotas e exibições](routes.md)
+
+O checklist resumido acima não substitui os critérios detalhados do plano diretor. Publicação de documentação não equivale a aprovação ou entrega funcional.
