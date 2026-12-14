@@ -1,0 +1,43 @@
+"use strict";
+window.startLive = ({app,catalog,kinds,draft,renderStage,esc}) => {
+ const base="/api/v1/director", storage="bebox-live-session-v1";
+ const el=id=>document.getElementById(id);
+ async function api(path,token,method="GET",body){
+  const headers={}; if(token)headers.Authorization="Bearer "+token;
+  if(body!==undefined)headers["Content-Type"]="application/json";
+  const r=await fetch(base+path,{method,headers,body:body===undefined?undefined:JSON.stringify(body),cache:"no-store",signal:AbortSignal.timeout(5000)});
+  if(!r.ok)throw Object.assign(new Error("HTTP "+r.status),{status:r.status});
+  return r.json();
+ }
+ if(location.pathname.startsWith("/display/")){
+  const target=location.pathname.split("/")[2], key="bebox-viewer-"+target;
+  let token=location.hash.slice(1)||sessionStorage.getItem(key);
+  if(location.hash){sessionStorage.setItem(key,token);history.replaceState(null,"",location.pathname);}
+  let revision=-1;
+  async function poll(){
+   try{const v=await api("/display/"+target,token);if(v.revision!==revision){app.innerHTML=`<div class="screen"><div class="stage">${renderStage(v.snapshot)}</div></div>`;revision=v.revision;}}
+   catch(e){app.innerHTML='<div class="screen"><div class="blank">Tela desconectada · aguardando acesso</div></div>';revision=-1;if(e.status===401)return;}
+   setTimeout(poll,1000);
+  }
+  if(token)poll();else app.textContent="Abra o link de pareamento fornecido pelo mestre.";
+  return;
+ }
+ let session=null,d=draft("tavern"),busy=false;
+ try{session=JSON.parse(sessionStorage.getItem(storage));}catch{}
+ app.innerHTML=`<header><div><div class="eyebrow">Bebox RPG / sessão local experimental</div><h1>Mesa de direção</h1></div><div class="buttons"><button id="new">Criar sessão</button><button id="end">Encerrar sessão</button><button id="hide">Ocultar telas</button></div></header><div class="workspace"><aside><h3>Biblioteca de cenas</h3><input id="search" class="search" aria-label="Buscar cenas" placeholder="Buscar cenário…"><div id="library" class="stack"></div></aside><main><div class="eyebrow">Preparação privada · dados fictícios</div><h2 id="title"></h2><div class="stage" id="stage"></div><div class="fields"><label>Modo<select id="kind">${Object.entries(kinds).map(([k,v])=>`<option value="${k}">${v}</option>`).join("")}</select></label><label>Iluminação<select id="light"><option value="day">Dia</option><option value="night">Noite</option></select></label></div><div class="card"><label>Fala pública<textarea id="line" maxlength="500"></textarea></label></div><div class="buttons"><button class="primary" data-send="tv">Enviar à TV</button><button class="primary" data-send="projector">Enviar ao projetor</button></div><div id="status" role="status" aria-live="polite"></div></main><section class="outputs"><h3>Exibições</h3>${["tv","projector"].map(t=>`<div class="output"><b>${t==="tv"?"TV":"Projetor"}</b><p id="${t}-state">Sem sessão</p><a id="${t}-link" target="_blank" rel="noopener noreferrer" hidden>Abrir tela</a><label>Link de pareamento<input id="${t}-url" readonly aria-label="Link ${t}"></label></div>`).join("")}<p class="notice">Somente sandbox. Links permitem leitura da tela, não controle. Não compartilhar fora da mesa. HTTP local sem criptografia; não inserir segredos.</p></section></div>`;
+ function library(){const q=el("search").value.toLowerCase();el("library").innerHTML=catalog.filter(c=>(c.name+" "+c.region).toLowerCase().includes(q)).map(c=>`<button class="scene-button" data-scene="${c.id}" aria-pressed="${c.id===d.scene}">${esc(c.name)}<small>${esc(c.region)}</small></button>`).join("")||'<p class="empty">Nenhuma cena.</p>';}
+ function preview(){el("title").textContent=catalog.find(c=>c.id===d.scene).name;el("stage").innerHTML=renderStage(d);}
+ function fields(){el("kind").value=d.kind;el("light").value=d.light;el("line").value=d.line;library();preview();}
+ function status(s){el("status").textContent=s;}
+ function links(){for(const t of ["tv","projector"]){const a=el(t+"-link"),url=session?location.origin+"/display/"+t+"#"+session.viewers[t]:"";a.hidden=!session;if(session)a.href=url;else a.removeAttribute("href");el(t+"-url").value=url;if(!session)el(t+"-state").textContent="Sem sessão";}el("new").disabled=!!session||busy;el("end").disabled=!session||busy;el("hide").disabled=!session||busy;for(const b of app.querySelectorAll("[data-send]"))b.disabled=!session||busy;}
+ async function refresh(){if(!session)return;const rows=await api("/displays",session.master_token);for(const t of ["tv","projector"]){const v=rows[t];el(t+"-state").textContent=kinds[v.snapshot.kind]+" · revisão "+v.revision;}}
+ function clear(){session=null;sessionStorage.removeItem(storage);links();}
+ async function action(fn){if(busy)return;busy=true;links();try{await fn();}catch(e){if(e.status===401){clear();status("Sessão inválida ou encerrada. Crie outra.");}else status("Operação não confirmada. Verifique o servidor e tente novamente.");}finally{busy=false;links();}}
+ el("search").addEventListener("input",library);el("kind").addEventListener("change",e=>{d.kind=e.target.value;preview();});el("light").addEventListener("change",e=>{d.light=e.target.value;preview();});el("line").addEventListener("input",e=>{d.line=e.target.value;preview();});
+ app.addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;if(b.dataset.scene){d=draft(b.dataset.scene);fields();return;}
+  if(b.id==="new")action(async()=>{session=await api("/sessions",null,"POST",{});sessionStorage.setItem(storage,JSON.stringify(session));await refresh();status("Sessão criada. Abra os links de exibição.");});
+  else if(b.id==="end"&&session)action(async()=>{await api("/sessions/current",session.master_token,"DELETE");clear();status("Sessão encerrada; links revogados.");});
+  else if(session&&(b.dataset.send||b.id==="hide"))action(async()=>{const hide=b.id==="hide";await api("/displays",session.master_token,"PUT",{targets:hide?["tv","projector"]:[b.dataset.send],snapshot:hide?{kind:"blank"}:{...d}});await refresh();status(hide?"Telas ocultadas.":"Publicação confirmada pelo servidor.");});
+ });
+ fields();links();if(session)action(refresh);else status("Crie uma sessão para começar.");
+};

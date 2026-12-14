@@ -48,5 +48,5 @@ def schema_ready(engine):
         expected = set(ScriptDirectory.from_config(migration_config()).get_heads())
         return (
             bool(expected) and actual == expected
-            and inspect(connection).has_table("app_metadata")
+            and {"app_metadata", "director_sessions", "director_displays"}.issubset(inspect(connection).get_table_names())
         )
