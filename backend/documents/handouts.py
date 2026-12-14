@@ -131,7 +131,7 @@ def command(request: Request, wid: str, did: Identifier, body: Command):
             result={'document_id':did,'revision':body.revision+(body.operation=='reveal')}
             return reply(append_event(conn,wid,body.request_id,{'kind':'document_command','request':proposed,'result':result},{}))
     except SQLAlchemyError:
-        raise HTTPException(503, 'Database unavailable; retry with same request id') from None
+        raise HTTPException(503,'Database unavailable; retry with same request id') from None
 
 
 @router.get(PATH+'/{did}/print')
