@@ -26,6 +26,17 @@ class Snapshot(BaseModel):
     line: str = Field(default="", max_length=500)
 
 
+class SceneContent(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    name: str = Field(max_length=100)
+    npc: str = Field(max_length=100)
+    items: list[str] = Field(max_length=20)
+
+
+class PublicSnapshot(Snapshot):
+    content: SceneContent | None = None
+
+
 class Publish(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     targets: list[Target] = Field(min_length=1, max_length=2)
@@ -67,7 +78,7 @@ def master(connection, request):
 
 
 def public_row(row):
-    return {"revision": row.revision, "snapshot": Snapshot.model_validate_json(row.snapshot).model_dump()}
+    return {"revision": row.revision, "snapshot": PublicSnapshot.model_validate_json(row.snapshot).model_dump(exclude_none=True)}
 
 
 def reply(content, status=200):
