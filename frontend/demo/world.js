@@ -1,0 +1,22 @@
+"use strict";
+(() => {
+ const el=id=>document.getElementById(id), base='/api/v1/director/worlds';
+ let session=null, wid=null, state=null, busy=false, pending=null;
+ try{session=JSON.parse(sessionStorage.getItem('bebox-live-session-v1'));pending=JSON.parse(sessionStorage.getItem('bebox-world-pending-v1'));}catch{}
+ const status=s=>el('status').textContent=s;
+ function controls(){for(const x of document.querySelectorAll('button,input,select'))x.disabled=busy||!session;for(const x of el('action').querySelectorAll('button,input,select'))x.disabled=busy||!session||!state||!!pending;el('retry').disabled=busy||!session||!pending;el('knowledge').disabled=busy||!session||!state;el('new').disabled=busy||!session||!!pending;el('load').disabled=busy||!session||!!pending;}
+ async function api(path,method='GET',body){const r=await fetch(base+path,{method,headers:{Authorization:'Bearer '+session.master_token,'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body),cache:'no-store',signal:AbortSignal.timeout(10000)});if(!r.ok){const e=Error('HTTP '+r.status);e.status=r.status;throw e;}return r.json();}
+ function options(id,rows){const sel=el(id);sel.replaceChildren();for(const r of rows){const o=document.createElement('option');o.value=r.id;o.textContent=r.name;sel.append(o);}}
+ function line(parent,s){const p=document.createElement('p');p.textContent=s;parent.append(p);}
+ async function worlds(){options('world',await api(''));}
+ async function read(id){if(!id)return;wid=id;state=await api('/'+id);el('world').value=id;const actors=state.actors,items=state.items;for(const key of ['source','destination','actor'])options(key,actors);el('source').value='merchant';el('destination').value='hero';el('actor').value='merchant';options('item',items);el('stock').replaceChildren();el('events').replaceChildren();el('witnesses').replaceChildren();el('beliefs').textContent='';el('confirmed').checked=false;for(const a of actors){line(el('stock'),a.name+': '+items.map(i=>i.name+' '+(state.inventory.find(r=>r.actor_id===a.id&&r.item_id===i.id)?.quantity||0)).join(' · '));const label=document.createElement('label'),check=document.createElement('input');check.type='checkbox';check.value=a.id;label.append(check,document.createTextNode(a.name));el('witnesses').append(label);}for(const e of state.events)line(el('events'),'#'+e.sequence+' · '+e.kind+' · '+e.source+' → '+e.destination+' · '+e.quantity+' '+e.item+' · '+(e.success?'sucesso':'falha'));}
+ async function act(fn){if(busy||!session)return;busy=true;controls();try{await fn();}catch(e){status('Operação não confirmada: '+e.message);}finally{busy=false;controls();}}
+ function persistPending(value){pending=value;if(value)sessionStorage.setItem('bebox-world-pending-v1',JSON.stringify(value));else sessionStorage.removeItem('bebox-world-pending-v1');}
+ async function submit(){const p=pending;if(!p)return;try{const result=await api('/'+p.wid+'/transfer','POST',p.body);persistPending(null);await read(p.wid);status('Ação registrada #'+result.sequence+(result.replayed?' (requisição já registrada)':''));}catch(e){if(e.status>=400&&e.status<500)persistPending(null);throw e;}}
+ el('new').onclick=()=>act(async()=>{const w=await api('','POST',{name:el('name').value});await worlds();await read(w.id);status('Mundo criado.');});
+ el('load').onclick=()=>act(()=>read(el('world').value));
+ el('action').onsubmit=e=>{e.preventDefault();if(!state||pending||!el('confirmed').checked)return;act(async()=>{persistPending({wid,body:{request_id:crypto.randomUUID(),kind:el('kind').value,source:el('source').value,destination:el('destination').value,item:el('item').value,quantity:Number(el('quantity').value),success:el('success').value==='true',witnesses:[...el('witnesses').querySelectorAll('input:checked')].map(x=>x.value),confirmed:true}});await submit();});};
+ el('retry').onclick=()=>act(submit);
+ el('knowledge').onclick=()=>act(async()=>{const k=await api('/'+wid+'/knowledge/'+el('actor').value);el('beliefs').textContent=k.name+'\nCrenças iniciais:\n'+k.initial_beliefs.join('\n')+'\n\nObservações:\n'+(k.observations.join('\n')||'Nenhuma ação percebida.');});
+ if(session)act(async()=>{await worlds();if(pending){await read(pending.wid);status('Existe uma requisição pendente. Reenvie a mesma ação.');}else if(el('world').value)await read(el('world').value);});else{status('Crie uma sessão no painel do mestre.');controls();}
+})();
