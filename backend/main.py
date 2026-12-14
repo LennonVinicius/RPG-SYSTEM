@@ -4,6 +4,7 @@ from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 from sqlalchemy.exc import SQLAlchemyError
 from backend.core.config import Settings
+from backend.director.demo import router as demo_router
 from backend.core.database import make_engine, schema_ready
 
 logger = logging.getLogger("bebox")
@@ -21,6 +22,8 @@ def create_app(settings: Settings | None = None):
             app.state.engine.dispose()
 
     app = FastAPI(title="Bebox RPG", version="0.1.0", lifespan=lifespan)
+
+    app.include_router(demo_router)
 
     @app.get("/health/live")
     def live():
