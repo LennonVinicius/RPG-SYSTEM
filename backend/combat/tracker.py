@@ -1,0 +1,251 @@
+"""Manual physical-table combat tracker. No automatic official rules."""
+import json
+import secrets
+from typing import Annotated, Literal
+
+from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import FileResponse
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
+from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
+
+from backend.director.live import ROOT, HEADERS, local_only, master, reply
+from backend.world.sandbox import BASE, Identifier, Short, ResolvedAction, actor, world, checked_uuid, previous_event, append_event
+
+router = APIRouter()
+PATH = BASE + '/{wid}/combat'
+Label = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=40)]
+
+
+class Sheet(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True)
+    max_hp: int = Field(ge=1, le=1000)
+    hp: int = Field(ge=0, le=1000)
+    attributes: dict[Label, Annotated[int, Field(ge=0, le=100)]] = Field(default_factory=dict, max_length=12)
+    hero_points: int = Field(default=0, ge=0, le=1000)
+    conditions: list[Label] = Field(default_factory=list, max_length=12)
+
+    @model_validator(mode='after')
+    def bounds(self):
+        if self.hp > self.max_hp or len(set(self.conditions)) != len(self.conditions):
+            raise ValueError('Invalid health or duplicate conditions')
+        return self
+
+
+class EditSheet(Sheet):
+    revision: int = Field(ge=0)
+
+
+class CreateActor(ResolvedAction):
+    name: Short
+    kind: Literal['pc', 'npc']
+    sheet: Sheet
+
+
+class Participant(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True)
+    actor_id: Identifier
+    initiative: int = Field(ge=-1000, le=1000)
+
+
+class Start(ResolvedAction):
+    revision: int = Field(ge=0)
+    name: Short
+    participants: list[Participant] = Field(min_length=2, max_length=32)
+
+
+class Command(ResolvedAction):
+    revision: int = Field(ge=1)
+    operation: Literal['advance', 'end', 'health', 'hero_points', 'add_condition', 'remove_condition']
+    actor_id: Identifier | None = None
+    delta: int | None = Field(default=None, ge=-1000, le=1000)
+    condition: Label | None = None
+
+    @model_validator(mode='after')
+    def shape(self):
+        if self.operation in ('advance', 'end'):
+            valid = self.actor_id is None and self.delta is None and self.condition is None
+        elif self.operation in ('health', 'hero_points'):
+            valid = self.actor_id is not None and self.delta not in (None, 0) and self.condition is None
+        else:
+            valid = self.actor_id is not None and self.delta is None and self.condition is not None
+        if not valid:
+            raise ValueError('Invalid command fields')
+        return self
+
+
+def sheet(conn, wid, aid):
+    row = conn.execute(text('SELECT profile,revision FROM world_sheets WHERE world_id=:w AND actor_id=:a'), {'w': wid, 'a': aid}).one_or_none()
+    return {'revision': row.revision, **Sheet.model_validate_json(row.profile).model_dump()} if row else None
+
+
+def save_sheet(conn, wid, aid, profile, revision):
+    values = {'w': wid, 'a': aid, 'p': profile.model_dump_json(), 'r': revision}
+    if revision == 0:
+        conn.execute(text('INSERT INTO world_sheets VALUES (:w,:a,:p,1)'), values)
+    else:
+        changed = conn.execute(text('UPDATE world_sheets SET profile=:p,revision=revision+1 WHERE world_id=:w AND actor_id=:a AND revision=:r'), values)
+        if changed.rowcount != 1:
+            raise HTTPException(409, 'Sheet revision changed')
+
+
+def combat(conn, wid):
+    row = conn.execute(text('SELECT state,revision FROM world_combats WHERE world_id=:w'), {'w': wid}).one_or_none()
+    return {'revision': row.revision, **json.loads(row.state)} if row else None
+
+
+def save_combat(conn, wid, state, revision):
+    values = {'w': wid, 's': json.dumps(state, ensure_ascii=False), 'r': revision}
+    if revision == 0:
+        conn.execute(text('INSERT INTO world_combats VALUES (:w,:s,1)'), values)
+    else:
+        changed = conn.execute(text('UPDATE world_combats SET state=:s,revision=revision+1 WHERE world_id=:w AND revision=:r'), values)
+        if changed.rowcount != 1:
+            raise HTTPException(409, 'Combat revision changed')
+
+
+def record(conn, wid, body, proposed, result):
+    return reply(append_event(conn, wid, body.request_id, {'kind': 'combat', 'request': proposed, 'result': result}, {}))
+
+
+def auth(conn, request, wid):
+    master(conn, request)
+    world(conn, wid)
+
+
+@router.get('/studio/combat', include_in_schema=False)
+def page():
+    return FileResponse(ROOT / 'combat.html', headers=HEADERS)
+
+
+@router.get('/live/assets/combat.js', include_in_schema=False)
+def script():
+    return FileResponse(ROOT / 'combat.js', headers=HEADERS)
+
+
+@router.get(PATH)
+def state(request: Request, wid: str):
+    local_only(request)
+    with request.app.state.engine.connect() as conn:
+        auth(conn, request, wid)
+        actors = [dict(r._mapping) for r in conn.execute(text('SELECT id,name,kind FROM world_actors WHERE world_id=:w ORDER BY name,id'), {'w': wid})]
+        return reply({'combat': combat(conn, wid), 'actors': [{**a, 'sheet': sheet(conn, wid, a['id'])} for a in actors]})
+
+
+@router.post(PATH + '/actors')
+def create_actor(request: Request, wid: str, body: CreateActor):
+    local_only(request)
+    checked_uuid(body.request_id)
+    proposed = {'operation': 'create_actor', **body.model_dump()}
+    try:
+        with request.app.state.engine.begin() as conn:
+            auth(conn, request, wid)
+            replay = previous_event(conn, wid, body.request_id, proposed)
+            if replay is not None:
+                return reply(replay)
+            if conn.execute(text('SELECT count(*) FROM world_actors WHERE world_id=:w'), {'w': wid}).scalar_one() >= 32:
+                raise HTTPException(409, 'Actor limit reached')
+            aid = secrets.token_hex(16)
+            conn.execute(text('INSERT INTO world_actors VALUES (:w,:a,:n,:k,:beliefs)'), {'w': wid, 'a': aid, 'n': body.name, 'k': body.kind, 'beliefs': '[]'})
+            save_sheet(conn, wid, aid, body.sheet, 0)
+            return record(conn, wid, body, proposed, {'actor_id': aid})
+    except SQLAlchemyError:
+        raise HTTPException(503, 'Database unavailable; retry with same request id') from None
+
+
+@router.put(PATH + '/sheets/{aid}')
+def edit_sheet(request: Request, wid: str, aid: str, body: EditSheet):
+    local_only(request)
+    try:
+        with request.app.state.engine.begin() as conn:
+            auth(conn, request, wid)
+            actor(conn, wid, aid)
+            old = sheet(conn, wid, aid)
+            if body.revision != (old['revision'] if old else 0):
+                raise HTTPException(409, 'Sheet revision changed')
+            current = combat(conn, wid)
+            if current and current['active'] and aid in [p['actor_id'] for p in current['order']]:
+                raise HTTPException(409, 'Use combat commands for active participants')
+            save_sheet(conn, wid, aid, Sheet.model_validate(body.model_dump(exclude={'revision'})), body.revision)
+            return reply(sheet(conn, wid, aid))
+    except SQLAlchemyError:
+        raise HTTPException(503, 'Database unavailable') from None
+
+
+@router.post(PATH + '/start')
+def start(request: Request, wid: str, body: Start):
+    local_only(request)
+    checked_uuid(body.request_id)
+    proposed = {'operation': 'start', **body.model_dump()}
+    ids = [p.actor_id for p in body.participants]
+    if len(set(ids)) != len(ids):
+        raise HTTPException(422, 'Duplicate participants')
+    try:
+        with request.app.state.engine.begin() as conn:
+            auth(conn, request, wid)
+            replay = previous_event(conn, wid, body.request_id, proposed)
+            if replay is not None:
+                return reply(replay)
+            old = combat(conn, wid)
+            if body.revision != (old['revision'] if old else 0) or (old and old['active']):
+                raise HTTPException(409, 'Combat active or revision changed')
+            for aid in ids:
+                actor(conn, wid, aid)
+                if not sheet(conn, wid, aid):
+                    raise HTTPException(409, 'Participant requires a sheet')
+            # Higher initiative first; ties preserve master-supplied order.
+            order = [p.model_dump() for p in sorted(body.participants, key=lambda p: -p.initiative)]
+            state = {'id': secrets.token_hex(16), 'name': body.name, 'active': True, 'round': 1, 'index': 0, 'order': order}
+            save_combat(conn, wid, state, body.revision)
+            return record(conn, wid, body, proposed, {'combat_id': state['id'], 'revision': body.revision + 1})
+    except SQLAlchemyError:
+        raise HTTPException(503, 'Database unavailable; retry with same request id') from None
+
+
+@router.post(PATH + '/command')
+def command(request: Request, wid: str, body: Command):
+    local_only(request)
+    checked_uuid(body.request_id)
+    proposed = body.model_dump()
+    try:
+        with request.app.state.engine.begin() as conn:
+            auth(conn, request, wid)
+            replay = previous_event(conn, wid, body.request_id, proposed)
+            if replay is not None:
+                return reply(replay)
+            current = combat(conn, wid)
+            if not current or not current['active'] or current['revision'] != body.revision:
+                raise HTTPException(409, 'Combat inactive or revision changed')
+            state = {k: v for k, v in current.items() if k != 'revision'}
+            op = body.operation
+            if op == 'advance':
+                state['index'] += 1
+                if state['index'] == len(state['order']):
+                    state['index'] = 0
+                    state['round'] += 1
+            elif op == 'end':
+                state['active'] = False
+            else:
+                if body.actor_id not in [p['actor_id'] for p in state['order']]:
+                    raise HTTPException(422, 'Actor not in combat')
+                old = sheet(conn, wid, body.actor_id)
+                values = {k: v for k, v in old.items() if k != 'revision'}
+                if op in ('health', 'hero_points'):
+                    key = 'hp' if op == 'health' else 'hero_points'
+                    values[key] += body.delta
+                    limit = values['max_hp'] if key == 'hp' else 1000
+                    if not 0 <= values[key] <= limit:
+                        raise HTTPException(409, 'Value outside sheet bounds')
+                elif op == 'add_condition':
+                    if body.condition in values['conditions'] or len(values['conditions']) >= 12:
+                        raise HTTPException(409, 'Condition already present or limit reached')
+                    values['conditions'].append(body.condition)
+                else:
+                    if body.condition not in values['conditions']:
+                        raise HTTPException(409, 'Condition not present')
+                    values['conditions'].remove(body.condition)
+                save_sheet(conn, wid, body.actor_id, Sheet.model_validate(values), old['revision'])
+            save_combat(conn, wid, state, body.revision)
+            return record(conn, wid, body, proposed, {'combat_id': state['id'], 'revision': body.revision + 1})
+    except SQLAlchemyError:
+        raise HTTPException(503, 'Database unavailable; retry with same request id') from None
