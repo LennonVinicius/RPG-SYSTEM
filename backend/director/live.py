@@ -50,9 +50,16 @@ class PublicMap(BaseModel):
     edges: list[list[AreaId]] | None = Field(default=None, max_length=60)
 
 
+class PublicArt(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    background: str = Field(pattern=r"^[0-9a-f]{32}$")
+    portrait: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
+
+
 class PublicSnapshot(Snapshot):
     content: SceneContent | None = None
     map_view: PublicMap | None = None
+    art_view: PublicArt | None = None
 
 
 class Publish(BaseModel):
