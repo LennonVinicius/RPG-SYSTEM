@@ -19,3 +19,7 @@ dist/
 
 /backups/
 .bebox-backup-*
+
+/.venv-piper/
+*.onnx
+*.onnx.json
