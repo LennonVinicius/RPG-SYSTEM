@@ -70,11 +70,19 @@ class PublicQuest(BaseModel):
     objectives: list[PublicObjective] = Field(max_length=12)
 
 
+class PublicDocument(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    title: str = Field(max_length=100)
+    category: Literal["letter", "clue", "grimoire", "card", "document"]
+    sections: list[str] = Field(min_length=1, max_length=8)
+
+
 class PublicSnapshot(Snapshot):
     content: SceneContent | None = None
     map_view: PublicMap | None = None
     art_view: PublicArt | None = None
     quest_view: PublicQuest | None = None
+    document_view: PublicDocument | None = None
 
 
 class Publish(BaseModel):

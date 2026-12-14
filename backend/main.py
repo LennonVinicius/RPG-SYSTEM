@@ -22,6 +22,7 @@ from backend.world.clock import router as clock_router
 from backend.world.journey import router as journey_router
 from backend.events.story import router as story_router
 from backend.campaigns.quests import router as quest_router
+from backend.documents.handouts import router as document_router
 from backend.core.database import make_engine, schema_ready
 
 logger = logging.getLogger("bebox")
@@ -58,6 +59,7 @@ def create_app(settings: Settings | None = None):
     app.include_router(journey_router)
     app.include_router(story_router)
     app.include_router(quest_router)
+    app.include_router(document_router)
 
     @app.get("/health/live")
     def live():

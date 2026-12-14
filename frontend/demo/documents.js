@@ -1,0 +1,22 @@
+"use strict";
+(() => {
+ const el=id=>document.getElementById(id),base='/api/v1/director',key='bebox-document-pending-v1';let session=null,docs=[],pending=null,busy=false;
+ try{session=JSON.parse(sessionStorage.getItem('bebox-live-session-v1'));pending=JSON.parse(sessionStorage.getItem(key));}catch{}
+ const status=s=>el('status').textContent=s,path=()=>'/worlds/'+el('world').value+'/documents',selected=()=>docs.find(d=>d.id===el('document').value);
+ function controls(){for(const x of document.querySelectorAll('button,select,input,textarea'))x.disabled=busy||!session||!!pending;const d=selected();el('retry').disabled=busy||!session||!pending;el('create').disabled=busy||!session||!!pending||!el('world').value;el('reveal').disabled=busy||!session||!!pending||!d||el('section').value==='';for(const id of ['publish','print'])el(id).disabled=busy||!session||!!pending||!d?.revealed.length;}
+ async function api(path,method='GET',body){const r=await fetch(base+path,{method,headers:{Authorization:'Bearer '+session.master_token,'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body),cache:'no-store',signal:AbortSignal.timeout(10000)});if(!r.ok){const e=Error('HTTP '+r.status);e.status=r.status;throw e;}return r;}
+ async function json(...args){return (await api(...args)).json();}
+ function options(id,rows){const s=el(id);s.replaceChildren();for(const r of rows){const o=document.createElement('option');o.value=r.id;o.textContent=r.name;s.append(o);}}
+ function line(s){const p=document.createElement('p');p.style.whiteSpace='pre-wrap';p.textContent=s;el('detail').append(p);}
+ function detail(){const d=selected();el('detail').replaceChildren();options('section',[]);if(d){line('Reservado: '+d.private_notes);d.sections.forEach((s,i)=>line((d.revealed.includes(i)?'Descoberto':'Oculto')+' · Seção '+(i+1)+'\n'+s));options('section',d.sections.map((s,i)=>({id:i,name:'Seção '+(i+1)})).filter(s=>!d.revealed.includes(s.id)));}controls();}
+ async function load(){docs=[];if(!el('world').value){detail();return;}const previous=el('document').value;const [d,e]=await Promise.all([json(path()),json('/worlds/'+el('world').value+'/story-events')]);docs=d;options('document',d.map(x=>({id:x.id,name:x.title})));if(d.some(x=>x.id===previous))el('document').value=previous;options('prerequisite',[{id:'',name:'Nenhum'},...e.events.map(x=>({id:x.id,name:x.title}))]);detail();}
+ async function act(fn){if(busy||!session)return;busy=true;controls();try{await fn();}catch(e){status('Operação não confirmada: '+e.message);}finally{busy=false;controls();}}
+ function remember(p){pending=p;if(p)sessionStorage.setItem(key,JSON.stringify(p));else sessionStorage.removeItem(key);}
+ async function submit(){try{const r=await json(pending.path,'POST',pending.body);remember(null);await load();el('document').value=r.document_id;detail();status('Registrado #'+r.sequence+(r.replayed?' (já registrado)':''));}catch(e){if(e.status>=400&&e.status<500)remember(null);throw e;}}
+ el('world').onchange=()=>act(load);el('document').onchange=detail;el('section').onchange=controls;
+ el('create').onclick=()=>act(async()=>{remember({world:el('world').value,path:path(),body:{request_id:crypto.randomUUID(),confirmed:true,title:el('title').value,category:el('category').value,sections:el('sections').value.split(/^---\s*$/m).map(s=>s.trim()).filter(Boolean),private_notes:el('notes').value,prerequisite_id:el('prerequisite').value||null}});await submit();});
+ function command(op,extra){return act(async()=>{const d=selected();if(!d)return;remember({world:el('world').value,path:path()+'/'+d.id+'/command',body:{request_id:crypto.randomUUID(),confirmed:true,revision:d.revision,operation:op,...extra}});await submit();});}
+ el('reveal').onclick=()=>command('reveal',{section:Number(el('section').value)});el('publish').onclick=()=>command('publish',{target:el('target').value});el('retry').onclick=()=>act(submit);
+ el('print').onclick=()=>act(async()=>{const d=selected(),r=await api(path()+'/'+d.id+'/print?revision='+d.revision),url=URL.createObjectURL(await r.blob());const a=document.createElement('a');a.href=url;a.download='bebox-documento.html';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),10000);status('Versão A4 preparada. Abra o HTML para imprimir.');});
+ if(session)act(async()=>{options('world',await json('/worlds'));if(pending)el('world').value=pending.world;await load();if(pending)status('Reenvie a requisição pendente.');});else{status('Crie uma sessão em /master.');controls();}
+})();
