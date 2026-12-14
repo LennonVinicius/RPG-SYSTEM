@@ -56,10 +56,25 @@ class PublicArt(BaseModel):
     portrait: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
 
 
+class PublicObjective(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    text: str = Field(max_length=500)
+    done: bool
+
+
+class PublicQuest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    title: str = Field(max_length=100)
+    description: str = Field(max_length=500)
+    status: Literal["offered", "active", "completed", "failed", "declined"]
+    objectives: list[PublicObjective] = Field(max_length=12)
+
+
 class PublicSnapshot(Snapshot):
     content: SceneContent | None = None
     map_view: PublicMap | None = None
     art_view: PublicArt | None = None
+    quest_view: PublicQuest | None = None
 
 
 class Publish(BaseModel):
