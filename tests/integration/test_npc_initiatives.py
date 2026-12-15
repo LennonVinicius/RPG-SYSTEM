@@ -100,7 +100,12 @@ def test_confirm_announced_rest_changes_need_once(tmp_path,monkeypatch):
         assert c.put(BASE+'/guided',headers=h,json=cfg|dict(world_id=w.rsplit('/',1)[1],confirmed=True,npc_initiatives=True,npc_daily_mode='manual')).status_code==200
         d=c.get(OP,headers=op).json()
         assert d['npc_rest']==[]
-        monkeypatch.setattr(ollama,'generate',lambda *args: ('{"option":2}',{}))
+        import json
+        def choose_rest(name,messages,schema):
+            choices=json.loads(messages[1]['content'])['opcoes']
+            number=next(x['numero'] for x in choices if x['fala']=='Preciso descansar um pouco.')
+            return json.dumps({'option':number}),{}
+        monkeypatch.setattr(ollama,'generate',choose_rest)
         r=c.post(OP+'/suggest-initiative',headers=op,json=dict(revision=d['revision'],model='qwen3:1.7b'))
         assert r.status_code==200,r.text
         selected=r.json()
