@@ -127,3 +127,34 @@ def test_binding_and_manual_fallback(tmp_path,monkeypatch):
         assert c.get(BASE+'/display/tv',headers=v).json()['revision']==0
         assert c.get('/studio/world-dialogue').status_code==200
         assert c.get('/live/assets/world-dialogue.js').status_code==200
+
+
+def test_relevant_older_memory_is_recalled_without_hidden_events(tmp_path):
+    s=Settings(tmp_path/'recall.db');upgrade_database(s)
+    with client(s) as c:
+        h,v=auth(c);w=new(c,h);other=new(c,h)
+        path=w+'/actors/merchant/dialogue'
+        def speak(line, reply):
+            t={'speaker_id':'hero','player_line':line}
+            data=c.post(w+'/actors/merchant/dialogue-context',headers=h,json=t).json()
+            body=confirm_body(data['context_token'],player_line=line,line=reply)
+            assert c.post(path,headers=h,json=body).status_code==200
+        speak('Onde está o cristal âmbar?', 'O cristal âmbar estava na torre.')
+        for i in range(7):
+            speak('Bom dia!', 'Saudação número '+str(i))
+        t={'speaker_id':'hero','player_line':'Você lembra do cristal ambar?'}
+        def recall(world,aid,headers=h):
+            return c.post(world+'/actors/'+aid+'/dialogue-context',headers=headers,json=t)
+        before=recall(w,'merchant').json()
+        data=json.loads(before['messages'][1]['content'])
+        assert len(data['observacoes_recentes'])==6
+        assert all('cristal' not in x for x in data['observacoes_recentes'])
+        assert len(data['lembrancas_relevantes'])==1
+        assert 'torre' in data['lembrancas_relevantes'][0]['relato']
+        theft(c,h,w,['witness'])
+        assert recall(w,'merchant').json()==before
+        for world,aid in [(w,'witness'),(other,'merchant')]:
+            assert json.loads(recall(world,aid).json()['messages'][1]['content'])['lembrancas_relevantes']==[]
+        assert recall(w,'merchant',v).status_code==401
+    with client(s) as c:
+        assert recall(w,'merchant').json()==before

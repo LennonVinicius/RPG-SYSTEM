@@ -14,11 +14,12 @@ from backend.characters.studio import get as get_character, ActorInput
 from backend.cinema.library import get as get_scene
 from backend.director.live import ROOT, HEADERS, Target, Snapshot, local_only, master, reply
 from backend.intelligence import ollama
+from backend.memory.retrieval import retrieve
 from backend.laboratory.actor import NPCReply, check_reply
 from backend.world.sandbox import BASE, Identifier, ResolvedAction, actor, world, checked_uuid, previous_event, append_event
 
 router = APIRouter()
-PROMPT = Path(__file__).resolve().parents[1] / 'intelligence/prompts/npc_actor/v002.txt'
+PROMPT = Path(__file__).resolve().parents[1] / 'intelligence/prompts/npc_actor/v003.txt'
 PATH = BASE + '/{wid}/actors/{aid}'
 
 
@@ -71,18 +72,16 @@ def context(conn, wid, aid, body):
     if template is None:
         raise HTTPException(409, 'NPC is not bound to a template')
     profile = get_character(conn, template)
-    # Only read the selected actor's perception text. Never select event payloads or inventories.
-    rows = conn.execute(text('SELECT p.description FROM world_perceptions p JOIN world_events e ON e.world_id=p.world_id AND e.request_id=p.request_id WHERE p.world_id=:w AND p.actor_id=:a ORDER BY e.sequence DESC LIMIT 6'), {'w': wid, 'a': aid}).all()
-    observed = [r.description[:1100] for r in reversed(rows)]
+    observed, recalled = retrieve(conn, wid, aid, body.player_line)
     data = {'npc_id': aid, 'perfil': {k: profile[k] for k in ('occupation', 'species', 'public_description', 'traits', 'speech_style', 'goals')},
             'crencas_iniciais': json.loads(a.initial_knowledge), 'conhecimentos_autorizados': profile['knowledge'],
-            'observacoes_recentes': observed, 'expressoes': profile['expressions'],
+            'observacoes_recentes': observed, 'lembrancas_relevantes': recalled, 'expressoes': profile['expressions'],
             'interlocutor': speaker.name, 'fala_jogador': body.player_line}
     data['perfil']['name'] = a.name
     messages = [{'role': 'system', 'content': PROMPT.read_text(encoding='utf-8').strip()},
                 {'role': 'user', 'content': json.dumps(data, ensure_ascii=False)}]
     token = hashlib.sha256(json.dumps([wid, aid, speaker.id, template, profile['revision'], messages], ensure_ascii=False).encode()).hexdigest()
-    return {'prompt_version': 'npc_actor/v002', 'context_token': token, 'messages': messages}, {**profile, 'id': aid}
+    return {'prompt_version': 'npc_actor/v003', 'context_token': token, 'messages': messages}, {**profile, 'id': aid}
 
 
 @router.get('/studio/world-dialogue', include_in_schema=False)
