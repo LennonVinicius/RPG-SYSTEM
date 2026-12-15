@@ -55,3 +55,9 @@ test('guided combat editor keeps ability, physical dice and disclosure fields pr
  const html=fs.readFileSync(path.join(root,'guided-admin.html'),'utf8'),js=fs.readFileSync(path.join(root,'guided.js'),'utf8');
  for(const id of ['combat-enabled','combat-defeat','combat-npcs','healing-list','healing-actor','healing-ability','healing-amount','healing-target','healing-test','healing-dice','healing-pool','healing-difficulty','healing-threshold','healing-add','combat-access']){assert.ok(html.includes('id="'+id+'"'),id);assert.ok(js.includes("'"+id+"'"),id);}
 });
+
+
+test('contextual initiative editor has private gates and public line',()=>{
+ const html=fs.readFileSync(path.join(root,'guided-admin.html'),'utf8'),js=fs.readFileSync(path.join(root,'guided.js'),'utf8');
+ for(const id of ['rule-list','rule-contact','rule-line','rule-priority','rule-goal','rule-progress','rule-mood','rule-intensity','rule-subject','rule-trust','rule-need','rule-pressure','rule-add','initiative-rules']){assert.ok(html.includes('id="'+id+'"'),id);assert.ok(js.includes("'"+id+"'"),id);}
+});
