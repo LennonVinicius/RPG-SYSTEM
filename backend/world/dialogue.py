@@ -204,3 +204,23 @@ def social_change(request: Request, wid: str, aid: str, body: SocialChange):
             return reply(apply_change(conn,wid,aid,body))
     except SQLAlchemyError:
         raise HTTPException(503,'Database unavailable; retry with same request id') from None
+
+
+@router.get(PATH + '/social-evidence')
+def social_evidence(request: Request, wid: str, aid: str):
+    """Only recent unadjudicated perceptions of the selected NPC."""
+    local_only(request)
+    with request.app.state.engine.connect() as conn:
+        master(conn,request)
+        npc(conn,wid,aid)
+        rows = conn.execute(text(
+            "SELECT p.request_id,e.sequence,p.description FROM world_perceptions p "
+            "JOIN world_events e ON e.world_id=p.world_id AND e.request_id=p.request_id "
+            "WHERE p.world_id=:w AND p.actor_id=:a AND NOT EXISTS ("
+            "SELECT 1 FROM world_events used WHERE used.world_id=p.world_id "
+            "AND json_extract(used.payload,'$.kind')='npc_social_change' "
+            "AND json_extract(used.payload,'$.request.npc_id')=p.actor_id "
+            "AND json_extract(used.payload,'$.request.evidence_id')=p.request_id) "
+            "ORDER BY e.sequence DESC LIMIT 50"
+        ),{'w':wid,'a':aid}).mappings()
+        return reply([{'id':r['request_id'],'sequence':r['sequence'],'description':r['description'][:1100]} for r in rows])

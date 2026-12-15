@@ -12,3 +12,6 @@ A versão v003 mantém seis observações recentes e recupera até três relatos
 
 ## Estado social F07/F09 — primeira etapa
 Migração 0030: confiança/afeição (-100..100), medo/ressentimento (0..100) por NPC e interlocutor, emoção/intensidade por NPC, revisão persistente. API privada de mestre GET /actors/{aid}/social/{subject} e POST /actors/{aid}/social (prefixo do mundo). Alteração explícita exige evidência percebida pelo próprio NPC, confirmação, UUID e revisões; até 25 pontos por dimensão, saturação, uma adjudicação por NPC/evidência. O mestre interpreta se a evidência fundamenta a mudança; não há inferência automática de culpados. Prompt v004 usa apenas a relação com interlocutor e emoção própria, token invalida rascunhos desatualizados. Nenhuma alteração automática por saída do modelo, nenhuma imposição de romance. Sem UI, decaimento emocional ou automação nesta etapa. Testes adicionados; CI pendente.
+
+## Painel de reação privado
+/studio/world-dialogue permite consultar estado social, selecionar uma das 50 percepções recentes ainda não adjudicadas, ajustar dimensões e emoção, visualizar valores resultantes e confirmar. Não publica números, mantém UUID para reenvio na sessão e invalida contexto de fala após mudança. Ollama opcional. Interpretação da evidência continua responsabilidade do mestre. Teste de integração do filtro; teste visual e E2E pendentes.

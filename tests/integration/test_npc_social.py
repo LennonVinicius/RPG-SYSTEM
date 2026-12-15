@@ -58,3 +58,26 @@ def test_social_revision_and_bounds(tmp_path):
             assert c.post(path+'/social',headers=h,json=body).status_code==200
         r=c.get(path+'/social/hero',headers=h).json()['relationship']
         assert r['trust']==-100 and r['fear']==100 and r['revision']==5
+
+
+def test_social_evidence_list_is_private_and_removes_adjudicated_rows(tmp_path):
+    s=Settings(tmp_path/'evidence.db');upgrade_database(s)
+    with client(s) as c:
+        h,v=auth(c);w=new(c,h);other=new(c,h)
+        path=w+'/actors/merchant'
+        hidden=dict(request_id=str(uuid4()),kind='theft',source='merchant',destination='hero',item='coin',quantity=1,success=True,witnesses=['witness'],confirmed=True)
+        assert c.post(w+'/transfer',headers=h,json=hidden).status_code==200
+        assert c.get(path+'/social-evidence',headers=h).json()==[]
+        assert c.get(path+'/social-evidence',headers=v).status_code==401
+        assert c.get(other+'/actors/merchant/social-evidence',headers=h).json()==[]
+        witness=c.get(w+'/actors/witness/social-evidence',headers=h).json()
+        assert witness[0]['id']==hidden['request_id']
+        t=confirm_body(context(c,h,w)['context_token'])
+        assert c.post(path+'/dialogue',headers=h,json=t).status_code==200
+        rows=c.get(path+'/social-evidence',headers=h).json()
+        assert len(rows)==1 and rows[0]['id']==t['request_id']
+        assert set(rows[0])=={'id','sequence','description'}
+        body=dict(request_id=str(uuid4()),evidence_id=t['request_id'],subject_id='hero',relationship_revision=0,mood_revision=0,mood='calm',intensity=10,confirmed=True)
+        assert c.post(path+'/social',headers=h,json=body).status_code==200
+        assert c.get(path+'/social-evidence',headers=h).json()==[]
+        assert c.get(w+'/actors/witness/social-evidence',headers=h).json()==witness
