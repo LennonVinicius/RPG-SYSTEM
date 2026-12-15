@@ -205,6 +205,77 @@ def start(request: Request, wid: str, body: Start):
         raise HTTPException(503, 'Database unavailable; retry with same request id') from None
 
 
+def expire_conditions(conn, wid, state, completed_actor=None, ending=False):
+    """Tick only the actor whose turn just ended; combat-bound effects end with combat."""
+    remaining, expired = [], []
+    for effect in state.get('timed_conditions', []):
+        effect = dict(effect)
+        if not ending and effect['actor_id'] == completed_actor and effect['remaining_turns'] is not None:
+            effect['remaining_turns'] -= 1
+        if ending or effect['remaining_turns'] == 0:
+            expired.append(effect)
+        else:
+            remaining.append(effect)
+    grouped = {}
+    for effect in expired:
+        grouped.setdefault(effect['actor_id'], set()).add(effect['condition'])
+    for aid, labels in grouped.items():
+        old = sheet(conn, wid, aid)
+        values = {k:v for k,v in old.items() if k != 'revision'}
+        values['conditions'] = [c for c in values['conditions'] if c not in labels]
+        save_sheet(conn, wid, aid, Sheet.model_validate(values), old['revision'])
+    if remaining:
+        state['timed_conditions'] = remaining
+    else:
+        state.pop('timed_conditions', None)
+    return [{'actor_id':e['actor_id'],'condition':e['condition']} for e in expired]
+
+
+class TimedCondition(ResolvedAction):
+    revision: int = Field(ge=1)
+    actor_id: Identifier
+    condition: Label
+    duration: Literal['turns','combat_end']
+    turns: int | None = Field(default=None, ge=1, le=100)
+
+    @model_validator(mode='after')
+    def shape(self):
+        if (self.duration == 'turns') != (self.turns is not None):
+            raise ValueError('Specify turns only for turn-based duration')
+        return self
+
+
+@router.post(PATH + '/timed-condition')
+def timed_condition(request: Request, wid: str, body: TimedCondition):
+    local_only(request)
+    checked_uuid(body.request_id)
+    proposed = {'operation':'timed_condition', **body.model_dump()}
+    try:
+        with request.app.state.engine.begin() as conn:
+            auth(conn, request, wid)
+            replay = previous_event(conn, wid, body.request_id, proposed)
+            if replay is not None:
+                return reply(replay)
+            current = combat(conn, wid)
+            if not current or not current['active'] or current['revision'] != body.revision:
+                raise HTTPException(409, 'Combat inactive or revision changed')
+            if body.actor_id not in [p['actor_id'] for p in current['order']]:
+                raise HTTPException(422, 'Actor not in combat')
+            old = sheet(conn, wid, body.actor_id)
+            values = {k:v for k,v in old.items() if k != 'revision'}
+            if body.condition in values['conditions'] or len(values['conditions']) >= 12:
+                raise HTTPException(409, 'Condition already present or limit reached')
+            values['conditions'].append(body.condition)
+            state = {k:v for k,v in current.items() if k != 'revision'}
+            state.setdefault('timed_conditions', []).append({'actor_id':body.actor_id,
+                'condition':body.condition,'remaining_turns':body.turns})
+            save_sheet(conn, wid, body.actor_id, Sheet.model_validate(values), old['revision'])
+            save_combat(conn, wid, state, body.revision)
+            return record(conn, wid, body, proposed, {'combat_id':state['id'],'revision':body.revision+1})
+    except SQLAlchemyError:
+        raise HTTPException(503, 'Database unavailable; retry with same request id') from None
+
+
 @router.post(PATH + '/command')
 def command(request: Request, wid: str, body: Command):
     local_only(request)
@@ -221,13 +292,16 @@ def command(request: Request, wid: str, body: Command):
                 raise HTTPException(409, 'Combat inactive or revision changed')
             state = {k: v for k, v in current.items() if k != 'revision'}
             op = body.operation
+            expired = []
             if op == 'advance':
+                expired = expire_conditions(conn, wid, state, completed_actor=state['order'][state['index']]['actor_id'])
                 state.pop('hero_uses', None)
                 state['index'] += 1
                 if state['index'] == len(state['order']):
                     state['index'] = 0
                     state['round'] += 1
             elif op == 'end':
+                expired = expire_conditions(conn, wid, state, ending=True)
                 state['active'] = False
             else:
                 if body.actor_id not in [p['actor_id'] for p in state['order']]:
@@ -248,9 +322,17 @@ def command(request: Request, wid: str, body: Command):
                     if body.condition not in values['conditions']:
                         raise HTTPException(409, 'Condition not present')
                     values['conditions'].remove(body.condition)
+                    remaining = [e for e in state.get('timed_conditions', []) if not (e['actor_id'] == body.actor_id and e['condition'] == body.condition)]
+                    if remaining:
+                        state['timed_conditions'] = remaining
+                    else:
+                        state.pop('timed_conditions', None)
                 save_sheet(conn, wid, body.actor_id, Sheet.model_validate(values), old['revision'])
             save_combat(conn, wid, state, body.revision)
-            return record(conn, wid, body, proposed, {'combat_id': state['id'], 'revision': body.revision + 1})
+            result = {'combat_id':state['id'],'revision':body.revision+1}
+            if expired:
+                result['expired_conditions'] = expired
+            return record(conn, wid, body, proposed, result)
     except SQLAlchemyError:
         raise HTTPException(503, 'Database unavailable; retry with same request id') from None
 
