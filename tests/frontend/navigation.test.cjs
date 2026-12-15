@@ -37,3 +37,9 @@ test('guided admin encounter editor has required controls and compatible route I
  for(const id of ['encounter-enabled','encounter-chance','encounter-list','encounter-location','encounter-speaker','encounter-line','encounter-weight','encounter-phase','encounter-prerequisite','encounter-add','encounter-table']){assert.ok(html.includes('id="'+id+'"'),id);assert.ok(js.includes("el('"+id+"')")||js.includes("'"+id+"'"),id);}
  assert.ok(js.includes("crypto.randomUUID().replaceAll('-',''),origin_id"));
 });
+
+
+test('guided contact editor exposes private controls',()=>{
+ const html=fs.readFileSync(path.join(root,'guided-admin.html'),'utf8'),js=fs.readFileSync(path.join(root,'guided.js'),'utf8');
+ for(const id of ['contact-list','contact-npc','contact-location','contact-schedule','contact-add','contacts']){assert.ok(html.includes('id="'+id+'"'),id);assert.ok(js.includes("'"+id+"'"),id);}
+});
