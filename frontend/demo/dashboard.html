@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>Bebox RPG · Central de mestragem</title><link rel="stylesheet" href="/demo/assets/style.css"><script src="/live/assets/navigation.js" defer></script><script src="/live/assets/dashboard.js" defer></script></head>
+<body><header><div><div class="eyebrow">Bebox RPG · Controle privado</div><h1>Central de mestragem</h1></div><a href="/master">Direção e pareamento de telas</a></header>
+<main class="studio-shell"><p>Escolha o mundo e acompanhe a mesa. Este painel não publica nada automaticamente.</p>
+<div class="studio-toolbar"><label>Campanha / mundo<select id="world"></select></label><button id="refresh">Atualizar resumo</button><a href="/studio/world" data-world>Criar mundo de teste</a></div><p id="status" role="status" aria-live="polite"></p>
+<section id="overview" hidden aria-label="Estado atual"><div class="studio-grid" id="metrics"></div>
+<div class="studio-grid"><section class="card"><h3>Grupo de jogadores</h3><ul id="party" class="studio-list"></ul></section><section class="card"><h3>Missões oferecidas e ativas</h3><ul id="quests" class="studio-list"></ul></section><section class="card"><h3>Exibições pareadas</h3><ul id="displays" class="studio-list"></ul><a href="/master">Controlar telas</a></section></div></section>
+<section class="studio-section"><h2>Durante a sessão</h2><div class="studio-grid">
+<a class="studio-tile" href="/studio/actions" data-world><strong>Ações livres</strong><span>Resolver tentativas e registrar consequências</span></a>
+<a class="studio-tile" href="/studio/world-dialogue" data-world><strong>Conversas</strong><span>Interpretar NPCs e consultar o contexto individual</span></a>
+<a class="studio-tile" href="/studio/journey" data-world><strong>Exploração e encontros</strong><span>Chegada, saída e falas contextuais</span></a>
+<a class="studio-tile" href="/studio/combat" data-world><strong>Combate e fichas</strong><span>Iniciativa, turnos, saúde e condições</span></a>
+<a class="studio-tile" href="/studio/maps" data-world><strong>Mapas e miniaturas</strong><span>Áreas, posições e revelação seletiva</span></a>
+<a class="studio-tile" href="/studio/world" data-world><strong>Comércio e inventário</strong><span>Compras, transferências e percepções</span></a>
+<a class="studio-tile" href="/studio/clock" data-world><strong>Relógio e rotinas</strong><span>Tempo fictício, horários e agendas</span></a>
+<a class="studio-tile" href="/studio/events" data-world><strong>Acontecimentos</strong><span>Gatilhos e consequências confirmadas</span></a>
+</div></section>
+<section class="studio-section"><h2>Campanha e progressão</h2><div class="studio-grid">
+<a class="studio-tile" href="/studio/campaign" data-world><strong>Sessões e crônica</strong><span>Iniciar, encerrar e publicar retrospectivas</span></a>
+<a class="studio-tile" href="/studio/quests" data-world><strong>Missões</strong><span>Objetivos, escolhas e diário público</span></a>
+<a class="studio-tile" href="/studio/documents" data-world><strong>Documentos e pistas</strong><span>Descobertas, cartas e impressão</span></a>
+<a class="studio-tile" href="/studio/rewards" data-world><strong>Recompensas e XP</strong><span>Registrar prêmios e experiência</span></a>
+<a class="studio-tile" href="/studio/equipment" data-world><strong>Equipamentos e proezas</strong><span>Objetos únicos, propriedades e habilidades</span></a>
+</div></section>
+<section class="studio-section"><h2>Preparação da mesa</h2><div class="studio-grid">
+<a class="studio-tile" href="/studio/scenes"><strong>Cenas</strong><span>Modelos reutilizáveis de ambientes</span></a>
+<a class="studio-tile" href="/studio/characters"><strong>Personagens</strong><span>Perfis de NPCs e expressões</span></a>
+<a class="studio-tile" href="/studio/art"><strong>Artes</strong><span>Cenários, retratos e composição</span></a>
+<a class="studio-tile" href="/studio/audio"><strong>Falas preparadas</strong><span>Importação e revisão de gravações</span></a>
+<a class="studio-tile" href="/laboratory"><strong>Laboratório de IA</strong><span>Modelos locais e respostas revisadas</span></a>
+<a class="studio-tile" href="/laboratory/speech"><strong>Microfone e áudio</strong><span>Transcrição, revisão e reprodução</span></a>
+</div></section><p class="notice">Ambiente de desenvolvimento. Não use ainda como modo operador sem spoilers. Regras oficiais e homologação física pendentes.</p></main></body></html>

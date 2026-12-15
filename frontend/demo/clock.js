@@ -21,5 +21,5 @@
  function remember(p){pending=p;if(p)sessionStorage.setItem(key,JSON.stringify(p));else sessionStorage.removeItem(key);}
  async function submit(){try{const r=await api('/worlds/'+pending.world+'/clock/advance','POST',pending.body);remember(null);await load();status('Avanço registrado #'+r.sequence+(r.replayed?' (já registrado)':''));}catch(e){if(e.status>=400&&e.status<500)remember(null);throw e;}}
  el('advance').onclick=()=>act(async()=>{const minutes=Number(el('minutes').value);if(!Number.isInteger(minutes)||minutes<1||minutes>10080)throw Error('Minutos inválidos');remember({world:el('world').value,body:{request_id:crypto.randomUUID(),revision:state.revision,minutes,confirmed:true}});await submit();});el('retry').onclick=()=>act(submit);
- if(session)act(async()=>{options('world',await api('/worlds'));if(pending)el('world').value=pending.world;await load();if(pending)status('Existe um avanço pendente; reenvie a mesma requisição.');});else{status('Crie uma sessão em /master.');controls();}
+ if(session)act(async()=>{options('world',await api('/worlds'));window.BeboxNavigation.selectWorld(el('world'),pending?.world);await load();if(pending)status('Existe um avanço pendente; reenvie a mesma requisição.');});else{status('Crie uma sessão em /master.');controls();}
 })();

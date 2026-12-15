@@ -24,5 +24,5 @@
  el('start').onclick=()=>act(()=>post('/start',{name:el('encounter').value,revision:data.combat?.revision||0,participants:[...el('participants').children].filter(r=>r.querySelector('input[type=checkbox]').checked).map(r=>({actor_id:r.querySelector('input[type=checkbox]').value,initiative:Number(r.querySelector('input[type=number]').value)}))}));
  for(const op of ['advance','end'])el(op).onclick=()=>act(()=>post('/command',{operation:op,revision:data.combat.revision}));
  el('apply').onclick=()=>act(()=>{const operation=el('operation').value;return post('/command',{operation,revision:data.combat.revision,actor_id:el('target').value,...(['health','hero_points'].includes(operation)?{delta:Number(el('delta').value)}:{condition:el('condition').value})});});
- if(session)act(async()=>{options('world',await api('/worlds'),pending?.world);await load();if(pending)status('Requisição pendente. Reenvie sem criar outra.');});else{status('Crie uma sessão no painel do mestre.');controls();}
+ if(session)act(async()=>{options('world',await api('/worlds'));window.BeboxNavigation.selectWorld(el('world'),pending?.world);await load();if(pending)status('Requisição pendente. Reenvie sem criar outra.');});else{status('Crie uma sessão no painel do mestre.');controls();}
 })();

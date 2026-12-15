@@ -26,5 +26,5 @@
  el('equip').onclick=()=>send('/slot',{actor_id:actor(),slot:el('slot').value,item_id:el('item').value||null});
  el('add').onclick=()=>send('/abilities',{actor_id:actor(),name:el('ability').value,attribute:el('attribute').value,weight:Number(el('weight').value),effect:el('effect').value,cost:el('cost').value,reference:el('reference').value});
  el('retry').onclick=()=>act(submit);
- if(auth)act(async()=>{options('world',await api('/worlds'));if(pending)el('world').value=pending.world;await load();if(pending)status('Reenvie a requisição pendente.');});else{status('Crie uma sessão em /master.');controls();}
+ if(auth)act(async()=>{options('world',await api('/worlds'));window.BeboxNavigation.selectWorld(el('world'),pending?.world);await load();if(pending)status('Reenvie a requisição pendente.');});else{status('Crie uma sessão em /master.');controls();}
 })();

@@ -22,3 +22,7 @@ jobs:
       - run: python scripts/dev.py setup
       - run: python scripts/dev.py init-db
       - run: python scripts/dev.py test
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test tests/frontend/navigation.test.cjs

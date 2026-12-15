@@ -1,0 +1,6 @@
+# F02-B — Central organizada de mestragem
+Base b7a91b9a008518109d72ee18fdaecd50b3a168d3; CI 49436718538 success. F02 parcial.
+ 
+/ studio (sem espaço: /studio) centraliza 19 módulos em três grupos: sessão, campanha/progressão, preparação. GET /api/v1/director/worlds/{wid}/overview oferece leitura privada, transacional, com relógio, visita, sessão narrativa, fichas/XP dos PCs, turno atual, contagem de acontecimentos elegíveis, missões oferecidas/ativas (somente contagem de objetivos revelados), documentos descobertos e revisões/tipo das exibições. Não retorna planos, notas privadas ou textos ocultos, não executa ações, não altera telas. Seleção de mundo compartilhada via URL e sessionStorage; requisição pendente tem precedência para não mudar seu escopo. Mantém links aos editores existentes. Pareamento de telas não é sessão narrativa. Nenhuma migração.
+
+Dois testes de integração de overview e rotas adicionados, testes Node para seleção e sintaxe de scripts previstos na CI. Não executados localmente nesta rodada; CI é evidência necessária. Não é interface unificada de edição, nem modo operador; permanece controlador local experimental. Sem teste de navegador real ou tablet. Pendências: regras oficiais, fluxo sem spoilers, impressão, integração de combate/diálogo, preparação privada e homologação.

@@ -15,5 +15,5 @@
  function send(endpoint,data){return act(async()=>{remember({world:el('world').value,path:path()+endpoint,body:{request_id:crypto.randomUUID(),confirmed:true,...data}});await submit();});}
  el('world').onchange=()=>{el('summary').value='';el('notes').value='';el('title').value='';act(load);};el('session').onchange=detail;el('target').onchange=()=>{el('confirmed').checked=false;controls();};el('confirmed').onchange=controls;el('title').oninput=controls;el('summary').oninput=controls;
  el('start').onclick=()=>send('',{title:el('title').value});el('finish').onclick=()=>send('/'+active().id+'/finish',{public_summary:el('summary').value,private_notes:el('notes').value});el('publish').onclick=()=>send('/'+selected().id+'/publish',{target:el('target').value});el('retry').onclick=()=>act(submit);
- if(auth)act(async()=>{options('world',await api('/worlds'));if(pending)el('world').value=pending.world;await load();if(pending)status('Reenvie a requisição pendente.');});else{status('Crie uma sessão em /master.');controls();}
+ if(auth)act(async()=>{options('world',await api('/worlds'));window.BeboxNavigation.selectWorld(el('world'),pending?.world);await load();if(pending)status('Reenvie a requisição pendente.');});else{status('Crie uma sessão em /master.');controls();}
 })();

@@ -1,0 +1,32 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const {execFileSync} = require('node:child_process');
+const root = path.resolve(__dirname,'../../frontend/demo');
+const A='a'.repeat(32), B='b'.repeat(32), C='c'.repeat(32);
+function env(search='',initial=null){
+ const values=new Map();if(initial)values.set('bebox-selected-world-v1',initial);
+ const context={window:{location:{search}},URLSearchParams,sessionStorage:{getItem:k=>values.get(k)??null,setItem:(k,v)=>values.set(k,v)},document:{addEventListener(){}}};
+ vm.runInNewContext(fs.readFileSync(path.join(root,'navigation.js'),'utf8'),context);
+ return context.window.BeboxNavigation;
+}
+function select(){return {options:[{value:A},{value:B}],value:A};}
+test('explicit world and pending world take precedence over stored selection',()=>{
+ let s=select();assert.equal(env('?world='+B,A).selectWorld(s),B);
+ s=select();assert.equal(env('?world='+B,B).selectWorld(s,A),A);
+ s=select();assert.equal(env('',B).selectWorld(s),B);
+});
+test('missing or malformed explicit worlds do not select another world',()=>{
+ let s=select();assert.equal(env('?world='+C,A).selectWorld(s),'');
+ s=select();assert.equal(env('?world=invalid',A).selectWorld(s),'');
+ s=select();assert.equal(env('?world='+A,A).selectWorld(s,C),'');
+});
+test('links preserve only valid world ids',()=>{
+ const n=env();assert.equal(n.link('/studio',B),'/studio?world='+B);
+ assert.equal(n.link('/studio','other?x=1'),'/studio');
+});
+test('all frontend scripts parse',()=>{
+ for(const name of fs.readdirSync(root).filter(n=>n.endsWith('.js')))execFileSync(process.execPath,['--check',path.join(root,name)]);
+});

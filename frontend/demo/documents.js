@@ -18,5 +18,5 @@
  function command(op,extra){return act(async()=>{const d=selected();if(!d)return;remember({world:el('world').value,path:path()+'/'+d.id+'/command',body:{request_id:crypto.randomUUID(),confirmed:true,revision:d.revision,operation:op,...extra}});await submit();});}
  el('reveal').onclick=()=>command('reveal',{section:Number(el('section').value)});el('publish').onclick=()=>command('publish',{target:el('target').value});el('retry').onclick=()=>act(submit);
  el('print').onclick=()=>act(async()=>{const d=selected(),r=await api(path()+'/'+d.id+'/print?revision='+d.revision),url=URL.createObjectURL(await r.blob());const a=document.createElement('a');a.href=url;a.download='bebox-documento.html';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),10000);status('Versão A4 preparada. Abra o HTML para imprimir.');});
- if(session)act(async()=>{options('world',await json('/worlds'));if(pending)el('world').value=pending.world;await load();if(pending)status('Reenvie a requisição pendente.');});else{status('Crie uma sessão em /master.');controls();}
+ if(session)act(async()=>{options('world',await json('/worlds'));window.BeboxNavigation.selectWorld(el('world'),pending?.world);await load();if(pending)status('Reenvie a requisição pendente.');});else{status('Crie uma sessão em /master.');controls();}
 })();
