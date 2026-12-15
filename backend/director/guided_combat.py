@@ -8,7 +8,12 @@ from backend.combat.tracker import AttackInput, apply_attack_core, combat, sheet
 from backend.director.guided import bound, config, pending, encode
 from backend.director.live import ROOT, HEADERS, PublicSnapshot, reply
 from backend.world.sandbox import ResolvedAction, checked_uuid, actor, previous_event, append_event
-from pydantic import Field
+from pydantic import Field, model_validator
+from typing import Literal
+from backend.world.sandbox import Identifier
+from backend.rules.dice import Roll, evaluate
+from backend.combat.tracker import Sheet, save_sheet, check_hero, mark_hero
+from backend.director.combat_access import get_ability
 
 router=APIRouter()
 PATH='/api/v1/operator/combat'
@@ -20,6 +25,23 @@ class Attack(ResolvedAction, AttackInput):
 
 class Advance(ResolvedAction):
     revision:int=Field(ge=1)
+
+
+class Hero(ResolvedAction):
+    revision:int=Field(ge=1)
+    actor_id:Identifier
+    target_id:Identifier
+    use:Literal['recover','activate']
+    ability_id:Identifier|None=None
+    roll:Roll|None=None
+
+    @model_validator(mode='after')
+    def shape(self):
+        if self.use=='recover' and (self.actor_id!=self.target_id or self.ability_id is not None or self.roll is not None):
+            raise ValueError('Recovery is self only, without an ability or roll')
+        if self.use=='activate' and self.ability_id is None:
+            raise ValueError('Select an approved ability')
+        return self
 
 
 def access(conn,request,write=False):
@@ -35,10 +57,39 @@ def allowed(cfg):
     return set(cfg.actors)|set(cfg.combat_access.npcs)
 
 
+def hero_options(conn,wid,cfg,state):
+    turn=state['order'][state['index']]['actor_id']
+    if turn not in allowed(cfg):
+        return []
+    participants={p['actor_id'] for p in state['order']} & set(cfg.actors)
+    profiles={aid:sheet(conn,wid,aid) for aid in participants}
+    injured=[aid for aid in cfg.actors if aid in profiles and profiles[aid] and profiles[aid]['hp']<profiles[aid]['max_hp']]
+    options=[]
+    for aid in cfg.actors:
+        if aid not in participants:
+            continue
+        profile=profiles[aid]
+        if not profile or profile['hero_points']<1 or any(x.strip().casefold()=='para baixo' for x in profile['conditions']):
+            continue
+        uses=state.get('hero_uses',{}).get(aid,[])
+        if 'recover' not in uses and aid in injured:
+            options.append({'actor_id':aid,'use':'recover','ability_id':None,'name':'Recuperar saúde','amount':2,'targets':[aid],'test':None})
+        if aid!=turn or 'activate' in uses:
+            continue
+        for rule in cfg.combat_access.healing:
+            if rule.actor_id!=aid:
+                continue
+            targets=[t for t in injured if rule.target=='party' or t==aid]
+            if targets:
+                ability=get_ability(conn,wid,aid,rule.ability_id)
+                options.append({'actor_id':aid,'use':'activate','ability_id':rule.ability_id,'name':ability.name,'amount':rule.amount,'targets':targets,'test':rule.test.model_dump() if rule.test else None})
+    return options
+
+
 def view(conn,row,cfg):
     wid=row['world_id'];state=combat(conn,wid)
     if not state or not state['active']:
-        return {'active':False,'participants':[],'turn':None,'revision':None,'round':None,'blocked':False}
+        return {'active':False,'participants':[],'turn':None,'revision':None,'round':None,'blocked':False,'hero_options':[]}
     visible=allowed(cfg);participants=[]
     for p in state['order']:
         aid=p['actor_id']
@@ -52,7 +103,8 @@ def view(conn,row,cfg):
         participants.append(public)
     aid=state['order'][state['index']]['actor_id']
     return {'active':True,'participants':participants,'turn':aid if aid in visible else None,
-            'revision':state['revision'],'round':state['round'],'blocked':bool(pending(row))}
+            'revision':state['revision'],'round':state['round'],'blocked':bool(pending(row)),
+            'hero_options':hero_options(conn,wid,cfg,state)}
 
 
 @router.get('/operator/combat',include_in_schema=False)
@@ -76,11 +128,11 @@ def public_result(result,replayed=False):
     return {k:result[k] for k in ('success','damage','defeat_required','remaining_magnificent','revision')}|{'replayed':replayed}
 
 
-def handoff(conn,row,cfg,line):
+def handoff(conn,row,cfg,line,title='Resultado do ataque'):
     snapshot=PublicSnapshot(scene=cfg.scene,kind='dialogue',line=line,
         content={'name':'Combate','npc':'Narrador','items':[]})
     targets={'tv_projector':['tv'],'projector_only':['projector'],'printed_tablet':[]}[cfg.display_mode]
-    value=encode({'title':'Resultado do ataque','targets':targets,'snapshot':snapshot.model_dump(exclude_none=True)}) if targets else None
+    value=encode({'title':title,'targets':targets,'snapshot':snapshot.model_dump(exclude_none=True)}) if targets else None
     conn.execute(text("UPDATE director_operators SET handoff=:h,used='[]',revision=revision+1 WHERE session_id=:sid"),
                  {'h':value,'sid':row['session_id']})
 
@@ -135,5 +187,63 @@ def advance(request:Request,body:Advance):
             save_combat(conn,wid,state,body.revision)
             append_event(conn,wid,body.request_id,{'kind':'combat','request':proposed,'result':{'revision':body.revision+1,'expired_conditions':expired}}, {})
             return reply(view(conn,row,cfg))
+    except SQLAlchemyError:
+        raise HTTPException(503,'Database unavailable; retry same request id') from None
+
+
+@router.post(PATH+'/hero')
+def hero(request:Request,body:Hero):
+    checked_uuid(body.request_id)
+    proposed={'operation':'guided_hero_use',**body.model_dump()}
+    try:
+        with request.app.state.engine.begin() as conn:
+            row,cfg=access(conn,request,True);wid=row['world_id']
+            if not {body.actor_id,body.target_id}<=set(cfg.actors):
+                raise HTTPException(403,'Only authorized player characters')
+            replay=previous_event(conn,wid,body.request_id,proposed)
+            if replay is not None:
+                return reply(replay)
+            current=combat(conn,wid)
+            if not current or not current['active'] or current['revision']!=body.revision:
+                raise HTTPException(409,'Combat changed')
+            option=next((x for x in hero_options(conn,wid,cfg,current) if x['actor_id']==body.actor_id and x['use']==body.use and x['ability_id']==body.ability_id and body.target_id in x['targets']),None)
+            if option is None:
+                raise HTTPException(409,'Hero use unavailable or ability not authorized')
+            profile=check_hero(conn,wid,current,body.actor_id,body.use)
+            if option['test'] is None:
+                if body.roll is not None:
+                    raise HTTPException(422,'This approved use does not require dice')
+                calculation=None
+            else:
+                if body.roll is None or {k:getattr(body.roll,k) for k in ('pool','difficulty','threshold')}!=option['test']:
+                    raise HTTPException(422,'Roll must match approved ability test')
+                calculation=evaluate(body.roll)
+            success=calculation is None or calculation['success']
+            target=profile if body.actor_id==body.target_id else sheet(conn,wid,body.target_id)
+            if target is None or target['hp']>=target['max_hp']:
+                raise HTTPException(409,'Target health changed')
+            recovered=min(option['amount'],target['max_hp']-target['hp']) if success else 0
+            values={k:v for k,v in profile.items() if k!='revision'}
+            values['hero_points']-=1
+            if body.actor_id==body.target_id:
+                values['hp']+=recovered
+            elif recovered:
+                t={k:v for k,v in target.items() if k!='revision'}
+                t['hp']+=recovered
+                save_sheet(conn,wid,body.target_id,Sheet.model_validate(t),target['revision'])
+            state={k:v for k,v in current.items() if k!='revision'}
+            mark_hero(state,body.actor_id,body.use)
+            save_sheet(conn,wid,body.actor_id,Sheet.model_validate(values),profile['revision'])
+            save_combat(conn,wid,state,body.revision)
+            name=actor(conn,wid,body.actor_id).name;other=actor(conn,wid,body.target_id).name
+            line=f'{name} usou {option["name"]}. '+(f'{other} recuperou {recovered} de saúde.' if success else 'O efeito falhou.')
+            line=line[:500]
+            result={'revision':body.revision+1,'success':success,'recovered':recovered,'hero_points':values['hero_points'],
+                    'target_hp':target['hp']+recovered,'line':line}
+            if calculation is not None:
+                result['roll']=calculation
+            recorded=append_event(conn,wid,body.request_id,{'kind':'combat','request':proposed,'result':result},{body.actor_id:line,body.target_id:line})
+            handoff(conn,row,cfg,line,'Recuperação ou proeza')
+            return reply(recorded)
     except SQLAlchemyError:
         raise HTTPException(503,'Database unavailable; retry same request id') from None

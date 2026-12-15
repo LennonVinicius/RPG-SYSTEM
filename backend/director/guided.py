@@ -208,7 +208,7 @@ def configure(request:Request,body:Configure):
                 player(conn,body.world_id,aid)
             validate_opportunities(conn,body.world_id,cfg.actors,cfg.opportunities)
             validate_exploration(conn,body.world_id,cfg.exploration)
-            validate_access(conn,body.world_id,cfg.combat_access)
+            validate_access(conn,body.world_id,cfg.combat_access,cfg.actors)
             validate_contacts(conn,body.world_id,cfg.contacts)
             old=find(conn,body.world_id)
             if old and pending(old) and config(old)!=cfg:

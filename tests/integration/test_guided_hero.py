@@ -1,0 +1,64 @@
+from test_world_clock import client,setup,BASE
+from test_operator import issue
+from test_guided_combat import cmd
+from backend.core.config import Settings
+from backend.core.database import upgrade_database
+
+OP='/api/v1/operator/combat'
+
+
+def test_recovery_and_authorized_heal_share_hero_ledger(tmp_path):
+    s=Settings(tmp_path/'hero.db');upgrade_database(s)
+    with client(s) as c:
+        h,v,w=setup(c);op=issue(c,h);fight=w+'/combat'
+        ally=c.post(fight+'/actors',headers=h,json=cmd(name='Aliado',kind='pc',sheet=dict(hp=1,max_hp=5))).json()['actor_id']
+        assert c.put(fight+'/sheets/hero',headers=h,json=dict(revision=0,hp=1,max_hp=5,hero_points=4)).status_code==200
+        assert c.put(fight+'/sheets/merchant',headers=h,json=dict(revision=0,hp=3,max_hp=5)).status_code==200
+        aid=c.post(w+'/equipment/abilities',headers=h,json=cmd(actor_id='hero',name='Cura teste',attribute='Teimosia',weight=1,effect='Cura de ensaio',cost='1 PH')).json()['ability_id']
+        test=dict(pool=2,difficulty=1,threshold=4)
+        rule=dict(actor_id='hero',ability_id=aid,amount=3,target='party',test=test)
+        cfg=dict(world_id=w.rsplit('/',1)[1],actors=['hero',ally],context='Público',combat_access=dict(npcs=['merchant'],defeat_condition='Derrotado',healing=[rule]),confirmed=True)
+        assert c.put(BASE+'/guided',headers=h,json=cfg).status_code==200
+        assert c.post(fight+'/start',headers=h,json=cmd(revision=0,name='Privado',participants=[dict(actor_id='hero',initiative=3),dict(actor_id=ally,initiative=2),dict(actor_id='merchant',initiative=1)])).status_code==200
+        d=c.get(OP,headers=op).json()
+        assert len(d['hero_options'])==2
+        assert c.get(OP,headers=v).status_code==401
+        recover=cmd(revision=1,actor_id='hero',target_id='hero',use='recover')
+        r=c.post(OP+'/hero',headers=op,json=recover);assert r.status_code==200,r.text
+        assert r.json()['recovered']==2 and r.json()['hero_points']==3
+        assert c.post(OP+'/hero',headers=op,json=recover).json()['replayed']
+        assert c.post(fight+'/hero',headers=h,json=cmd(revision=2,actor_id='hero',use='recover')).status_code==409
+        b=cmd(revision=2,actor_id='hero',target_id=ally,use='activate',ability_id=aid,roll={**test,'initial':[4,6]})
+        assert c.post(OP+'/hero',headers=op,json=b|{'target_id':'merchant'}).status_code==403
+        assert c.post(OP+'/hero',headers=op,json=b|{'roll':{**test,'difficulty':0,'initial':[4,6]}}).status_code==422
+        r=c.post(OP+'/hero',headers=op,json=b);assert r.status_code==200,r.text
+        assert r.json()['recovered']==3 and r.json()['target_hp']==4 and r.json()['hero_points']==2
+        assert c.post(OP+'/hero',headers=op,json=b).json()['replayed']
+        assert c.post(fight+'/hero',headers=h,json=cmd(revision=3,actor_id='hero',use='activate',ability_id=aid)).status_code==409
+        assert c.get(BASE+'/displays',headers=h).json()['projector']['revision']==0
+        assert c.get('/api/v1/operator',headers=op).json()['handoff']['targets']==['tv']
+        for rev in (3,4,5):
+            assert c.post(OP+'/advance',headers=op,json=cmd(revision=rev)).status_code==200
+        fail=cmd(revision=6,actor_id='hero',target_id=ally,use='activate',ability_id=aid,roll={**test,'initial':[1,4]})
+        r=c.post(OP+'/hero',headers=op,json=fail);assert r.status_code==200,r.text
+        assert not r.json()['success'] and r.json()['recovered']==0 and r.json()['target_hp']==4 and r.json()['hero_points']==1
+    with client(s) as c:
+        d=c.get(OP,headers=op).json()
+        assert next(x for x in d['participants'] if x['id']==ally)['sheet']['hp']==4
+        assert next(x for x in d['participants'] if x['id']=='hero')['sheet']['hero_points']==1
+
+
+def test_blocked_hero_use_and_unapproved_ability(tmp_path):
+    s=Settings(tmp_path/'blocked.db');upgrade_database(s)
+    with client(s) as c:
+        h,v,w=setup(c);op=issue(c,h);fight=w+'/combat'
+        assert c.put(fight+'/sheets/hero',headers=h,json=dict(revision=0,hp=1,max_hp=5,hero_points=2,conditions=['Para baixo'])).status_code==200
+        assert c.put(fight+'/sheets/merchant',headers=h,json=dict(revision=0,hp=5,max_hp=5)).status_code==200
+        cfg=dict(world_id=w.rsplit('/',1)[1],actors=['hero'],context='Público',combat_access=dict(npcs=['merchant'],defeat_condition='Derrotado'),confirmed=True)
+        assert c.put(BASE+'/guided',headers=h,json=cfg).status_code==200
+        assert c.post(fight+'/start',headers=h,json=cmd(revision=0,name='Encontro',participants=[dict(actor_id='hero',initiative=2),dict(actor_id='merchant',initiative=1)])).status_code==200
+        assert c.get(OP,headers=op).json()['hero_options']==[]
+        b=cmd(revision=1,actor_id='hero',target_id='hero',use='recover')
+        assert c.post(OP+'/hero',headers=op,json=b).status_code==409
+        assert c.post(OP+'/hero',headers=op,json=b|{'use':'activate','ability_id':'missing'}).status_code==409
+        assert c.get(fight,headers=h).json()['combat']['revision']==1
