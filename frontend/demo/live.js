@@ -13,11 +13,22 @@ window.startLive = ({app,catalog,kinds,draft,renderStage,esc}) => {
   const target=location.pathname.split("/")[2], key="bebox-viewer-"+target;
   let token=location.hash.slice(1)||sessionStorage.getItem(key);
   if(location.hash){sessionStorage.setItem(key,token);history.replaceState(null,"",location.pathname);}
-  let revision=-1, partySignature='',artCache=new Map(),floorImage=null,latest=null,drawGeneration=0,modeChanged=false;
+  let revision=-1, partySignature='',artCache=new Map(),portraitCache=new Map(),floorImage=null,latest=null,drawGeneration=0,modeChanged=false;
   const floor=target==='projector'?window.BeboxFloor.mount(app,()=>{modeChanged=true;revision=-1;}):null;
-  function clearArt(){for(const u of artCache.values())URL.revokeObjectURL(u);artCache.clear();floorImage=null;}
+  function clearArt(){for(const u of artCache.values())URL.revokeObjectURL(u);artCache.clear();for(const u of portraitCache.values())URL.revokeObjectURL(u);portraitCache.clear();floorImage=null;}
   function retainArt(ids){for(const [id,url] of artCache)if(!ids.includes(id)){URL.revokeObjectURL(url);artCache.delete(id);}}
   async function getArt(id,v,generation){if(artCache.has(id))return artCache.get(id);const r=await fetch(base+'/display/'+target+'/art/'+id+'?revision='+v.revision,{headers:{Authorization:'Bearer '+token},cache:'no-store',signal:AbortSignal.timeout(5000)});if(!r.ok)throw Object.assign(Error('Artwork unavailable'),{status:r.status});const blob=await r.blob();if(generation!==drawGeneration)return null;const url=URL.createObjectURL(blob);artCache.set(id,url);return url;}
+  async function portraits(v){
+   const ids=[...new Set((v.party_view||[]).map(h=>h.portrait).filter(Boolean))];
+   for(const [id,url] of portraitCache)if(!ids.includes(id)){URL.revokeObjectURL(url);portraitCache.delete(id);}
+   const generation=drawGeneration;
+   for(const id of ids){if(portraitCache.has(id))continue;try{
+    const r=await fetch(base+'/display/'+target+'/portrait/'+id+'?revision='+v.revision,{headers:{Authorization:'Bearer '+token},cache:'no-store',signal:AbortSignal.timeout(5000)});
+    if(!r.ok)continue;const blob=await r.blob();if(generation!==drawGeneration)return v;
+    portraitCache.set(id,URL.createObjectURL(blob));
+   }catch{}}
+   return {...v,party_view:(v.party_view||[]).map(h=>({...h,portrait_url:portraitCache.get(h.portrait)}))};
+  }
   async function draw(v){
    const generation=++drawGeneration;latest=v;const display={...v.snapshot,party_view:v.party_view||[]};if(floor?.isFloor()){
     const id=['map','combat'].includes(v.snapshot.kind)?v.snapshot.map_view?.floor_art:null;
@@ -32,7 +43,7 @@ window.startLive = ({app,catalog,kinds,draft,renderStage,esc}) => {
    for(const [role,id] of Object.entries(view)){if(!id)continue;const u=await getArt(id,v,generation);if(!u||generation!==drawGeneration)return;const img=document.createElement('img');img.src=u;img.alt=role==='background'?'Cenário':'Personagem';img.style.cssText=role==='background'?'width:100%;height:100%;object-fit:contain':'position:absolute;bottom:0;right:5%;height:90%;max-width:45%;object-fit:contain';frame.append(img);}
    stage.append(frame);const caption=document.createElement('div');caption.className='stage-caption';const h=document.createElement('h2');h.textContent=v.snapshot.content.name;caption.append(h);if(v.snapshot.line){const p=document.createElement('p');p.textContent=v.snapshot.content.npc+': '+v.snapshot.line;caption.append(p);}if(v.snapshot.kind==='shop'&&v.snapshot.content.items.length){const list=document.createElement('div');list.className='stock';for(const item of v.snapshot.content.items){const span=document.createElement('span');span.textContent=item;list.append(span);}caption.append(list);}stage.append(caption);renderParty(stage,v.party_view);
   }
-  function renderParty(stage,heroes){stage?.querySelector('.tv-party')?.remove();if(!stage||!heroes?.length)return;const panel=document.createElement('div');panel.className='tv-party';for(const a of heroes){const card=document.createElement('div');card.className='tv-hero';const name=document.createElement('strong');name.textContent=a.name;card.append(name);if(a.hp!==null){const label=document.createElement('small');label.textContent='Vida '+a.hp+'/'+a.max_hp+' · '+a.hero_points+' PH';card.append(label);const bar=document.createElement('progress');bar.value=a.hp;bar.max=a.max_hp;bar.setAttribute('aria-label','Vida de '+a.name);card.append(bar);}if(a.conditions.length){const cond=document.createElement('small');cond.textContent=a.conditions.join(', ');card.append(cond);}panel.append(card);}stage.append(panel);}
+  function renderParty(stage,heroes){stage?.querySelector('.tv-party')?.remove();if(!stage||!heroes?.length)return;const panel=document.createElement('div');panel.className='tv-party';for(const a of heroes){const card=document.createElement('div');card.className='tv-hero';if(a.portrait_url){const img=document.createElement('img');img.src=a.portrait_url;img.alt='';img.className='tv-portrait';card.append(img);}const name=document.createElement('strong');name.textContent=a.name;card.append(name);if(a.hp!==null){const label=document.createElement('small');label.textContent='Vida '+a.hp+'/'+a.max_hp+' · '+a.hero_points+' PH';card.append(label);const bar=document.createElement('progress');bar.value=a.hp;bar.max=a.max_hp;bar.setAttribute('aria-label','Vida de '+a.name);card.append(bar);}if(a.conditions.length){const cond=document.createElement('small');cond.textContent=a.conditions.join(', ');card.append(cond);}panel.append(card);}stage.append(panel);}
   let timer=null,polling=false,stopped=false;
   window.addEventListener('pagehide',()=>{stopped=true;clearTimeout(timer);drawGeneration++;clearArt();});
   window.addEventListener('pageshow',e=>{if(e.persisted&&token){stopped=false;revision=-1;poll();}});
@@ -40,8 +51,8 @@ window.startLive = ({app,catalog,kinds,draft,renderStage,esc}) => {
   async function poll(){
    if(polling||stopped)return;polling=true;clearTimeout(timer);
    try{const v=await api("/display/"+target,token);if(stopped)return;const sig=JSON.stringify(v.party_view||[]);
-    if(v.revision!==revision||modeChanged){modeChanged=false;await draw(v);if(stopped)return;revision=v.revision;}
-    else if(sig!==partySignature){latest=v;if(floor?.isFloor())floor.draw({...v.snapshot,party_view:v.party_view||[]},floorImage);else renderParty(app.querySelector('.stage'),v.party_view);}
+    if(v.revision!==revision||modeChanged){modeChanged=false;const enriched=await portraits(v);if(stopped)return;await draw(enriched);if(stopped)return;revision=v.revision;}
+    else if(sig!==partySignature){const enriched=await portraits(v);if(stopped)return;latest=enriched;if(floor?.isFloor())floor.draw({...v.snapshot,party_view:enriched.party_view},floorImage);else renderParty(app.querySelector('.stage'),enriched.party_view);}
     partySignature=sig;
    }
    catch(e){drawGeneration++;clearArt();latest=null;if(floor?.isFloor())floor.blank();else app.innerHTML='<div class="screen"><div class="blank">Tela desconectada · aguardando acesso</div></div>';revision=-1;if(e.status===401)stopped=true;}

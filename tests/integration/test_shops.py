@@ -59,5 +59,34 @@ def test_desk_small_portraits_and_scene_thumbnails_are_scoped(tmp_path):
             assert image.size==(256,192)
         assert c.get(path+hidden,headers=op).status_code==404
         assert c.get(path+ready,headers=v).status_code==401
+        cfg['seats']=['hero',None,None,None]
+        assert c.put(BASE+'/guided',headers=h,json=cfg).status_code==200
+        d=c.get(PATH,headers=op).json()
+        assert c.post(PATH+'/show',headers=op,json=dict(token=d['token'],npc_id='merchant',kind='scene',confirmed=True)).status_code==200
+        display=c.get(BASE+'/display/tv',headers=v).json()
+        assert display['party_view'][0]['portrait']==ready
+        viewer_path=BASE+'/display/tv/portrait/'
+        suffix='?revision='+str(display['revision'])
+        assert c.get(viewer_path+ready+suffix,headers=v).status_code==200
+        assert c.get(viewer_path+hidden+suffix,headers=v).status_code==404
         assert c.put(BASE+'/guided',headers=h,json=cfg|{'hero_portraits':{}}).status_code==200
+        assert c.get(viewer_path+ready+suffix,headers=v).status_code==404
         assert c.get(path+ready,headers=op).status_code==404
+
+
+def test_desk_manual_conversation_persists_once_and_preserves_map(tmp_path):
+    s=Settings(tmp_path/'desk-talk.db');upgrade_database(s)
+    with client(s) as c:
+        h,v,w,op,lid=setup_contact(c)
+        d=c.get(PATH,headers=op).json()
+        b=dict(token=d['token'],actor_id='hero',npc_id='merchant',player_line='Bom dia!',reply_line='Bem-vindo à loja.',request_id=str(uuid4()),confirmed=True)
+        assert c.post(PATH+'/dialogue',headers=op,json=b|{'npc_id':'witness'}).status_code==403
+        r=c.post(PATH+'/dialogue',headers=op,json=b)
+        assert r.status_code==200,r.text
+        assert c.post(PATH+'/dialogue',headers=op,json=b).json()['replayed']
+        assert c.post(PATH+'/dialogue',headers=op,json=b|{'reply_line':'Outra fala'}).status_code==409
+        assert c.get(BASE+'/display/tv',headers=v).json()['snapshot']['line']=='Bem-vindo à loja.'
+        assert 'Bem-vindo à loja.' in str(c.get(w+'/knowledge/hero',headers=h).json())
+        assert 'Bem-vindo à loja.' in str(c.get(w+'/knowledge/merchant',headers=h).json())
+        assert 'Bem-vindo à loja.' not in str(c.get(w+'/knowledge/witness',headers=h).json())
+        assert c.get('/api/v1/operator/campaign',headers=op).json()['pending'] is None

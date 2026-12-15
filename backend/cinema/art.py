@@ -2,6 +2,8 @@
 import hashlib
 import io
 import secrets
+from collections import OrderedDict
+from threading import Lock
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, HTTPException, Request
@@ -210,11 +212,45 @@ def public_image(request: Request, target: Target, aid: Id, revision: int):
         return image_response(conn, aid)
 
 
+_THUMBS=OrderedDict()
+_THUMB_LOCK=Lock()
+_THUMB_LIMIT=32
+
 def thumbnail_response(conn,aid):
-    """Return a small, metadata-free image; caller must check authorization."""
-    source=image_response(conn,aid)
-    with Image.open(io.BytesIO(source.body)) as im:
-        im.thumbnail((256,256),Image.Resampling.LANCZOS)
-        out=io.BytesIO()
-        im.save(out,format='WEBP',quality=82,method=3)
-    return Response(out.getvalue(),media_type='image/webp',headers={**HEADERS,'X-Content-Type-Options':'nosniff'})
+    """Bounded compressed cache keyed by immutable content hash, after authorization."""
+    asset=get(conn,aid)
+    digest=asset['sha256']
+    if not digest:
+        raise HTTPException(404,'Image not attached')
+    with _THUMB_LOCK:
+        data=_THUMBS.get(digest)
+        if data is not None:
+            _THUMBS.move_to_end(digest)
+    if data is None:
+        source=image_response(conn,aid)
+        with Image.open(io.BytesIO(source.body)) as im:
+            im.thumbnail((256,256),Image.Resampling.LANCZOS)
+            out=io.BytesIO()
+            im.save(out,format='WEBP',quality=82,method=3)
+            data=out.getvalue()
+        with _THUMB_LOCK:
+            _THUMBS[digest]=data
+            _THUMBS.move_to_end(digest)
+            while len(_THUMBS)>_THUMB_LIMIT:
+                _THUMBS.popitem(last=False)
+    return Response(data,media_type='image/webp',headers={**HEADERS,'X-Content-Type-Options':'nosniff'})
+
+@router.get('/api/v1/director/display/{target}/portrait/{aid}')
+def public_portrait(request:Request,target:Target,aid:Id,revision:int):
+    from backend.director.party_display import party_view
+    with request.app.state.engine.connect() as conn:
+        row=conn.execute(text('SELECT session_id,revision,snapshot FROM director_displays WHERE target=:t AND viewer_hash=:hash'),{'t':target,'hash':token_hash(request)}).one_or_none()
+        if row is None:
+            raise HTTPException(401,'Invalid credentials')
+        if row.revision!=revision:
+            raise HTTPException(404,'Display changed')
+        snapshot=PublicSnapshot.model_validate_json(row.snapshot).model_dump(exclude_none=True)
+        heroes=party_view(conn,row.session_id,target,snapshot)
+        if aid not in {h.get('portrait') for h in heroes}:
+            raise HTTPException(404,'Portrait not currently public')
+        return thumbnail_response(conn,aid)

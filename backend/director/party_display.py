@@ -32,6 +32,8 @@ def party_view(conn,sid,target,snapshot):
             continue
         s=sheet(conn,wid,aid)
         entry={'seat':index,'name':actor(conn,wid,aid).name,'hp':s['hp'] if s else None,'max_hp':s['max_hp'] if s else None,'hero_points':s['hero_points'] if s else None,'conditions':s['conditions'] if s else []}
+        if aid in cfg.hero_portraits:
+            entry['portrait']=cfg.hero_portraits[aid]
         if target=='projector':
             entry['coins']=qty(conn,wid,aid,'coin')
             rows=conn.execute(text("SELECT i.name,s.quantity FROM world_inventory s JOIN world_items i ON i.world_id=s.world_id AND i.id=s.item_id WHERE s.world_id=:w AND s.actor_id=:a AND s.item_id!='coin' AND s.quantity>0 ORDER BY i.name,i.id LIMIT 5"),{'w':wid,'a':aid}).all()

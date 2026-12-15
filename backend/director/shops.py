@@ -5,7 +5,8 @@ from time import time
 from typing import Literal
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
+from typing import Annotated
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from backend.director.live import ROOT, HEADERS, PublicSnapshot, reply, public_row
@@ -227,3 +228,46 @@ def thumbnail(request:Request,aid:str):
         if aid not in allowed:
             raise HTTPException(404,'Thumbnail not authorized')
         return thumbnail_response(conn,aid)
+
+class DeskDialogue(ResolvedAction):
+    token:str=Field(pattern=r'^[a-f0-9]{64}$')
+    actor_id:Identifier
+    npc_id:Identifier
+    player_line:Annotated[str,StringConstraints(strip_whitespace=True,min_length=1,max_length=500)]
+    reply_line:Annotated[str,StringConstraints(strip_whitespace=True,min_length=1,max_length=500)]
+
+@router.post(PATH+'/dialogue')
+def dialogue(request:Request,body:DeskDialogue):
+    """Record an ordinary manual exchange, using the existing guided finalizer."""
+    from backend.director import guided
+    checked_uuid(body.request_id)
+    try:
+        with request.app.state.engine.begin() as conn:
+            row=guided.bound(conn,request);cfg=guided.config(row);wid=row['world_id']
+            if body.actor_id not in cfg.actors:
+                raise HTTPException(403,'Hero not authorized')
+            existing=conn.execute(text('SELECT payload FROM world_events WHERE world_id=:w AND request_id=:r'),{'w':wid,'r':body.request_id}).scalar_one_or_none()
+            if existing:
+                event=json.loads(existing)
+                if event.get('kind')!='guided_action' or event.get('request',{}).get('desk_dialogue')!=body.model_dump():
+                    raise HTTPException(409,'Request already recorded')
+                return reply({'status':'recorded','replayed':True})
+            visit,people,_=guard(conn,row,cfg,body.token)
+            attempt=guided.Attempt(revision=row['revision'],request_id=body.request_id,actor_id=body.actor_id,attempt=body.player_line,npc_id=body.npc_id)
+            p=guided.build_attempt(conn,row,attempt)
+            p.update(phase='narrate',plan=guided.routine_plan(p).model_dump(),outcome='no_effect',desk_dialogue=body.model_dump())
+            guided.save(conn,row,p)
+            row=guided.find(conn,wid)
+            narration=guided.Narration(speaker=p['contact']['name'],narration=body.reply_line)
+            finish=guided.Finish(revision=row['revision'],request_id=body.request_id,narration=narration,confirmed=True)
+            guided.finish_action(conn,row,finish,narration)
+            # Publish only the exact finalizer handoff; preserve the projected map.
+            handoff=conn.execute(text('SELECT handoff FROM director_operators WHERE session_id=:s'),{'s':row['session_id']}).scalar_one_or_none()
+            if handoff and cfg.display_mode=='tv_projector':
+                data=json.loads(handoff)
+                snapshot=PublicSnapshot.model_validate(data['snapshot'])
+                conn.execute(text("UPDATE director_displays SET snapshot=:s,revision=revision+1 WHERE session_id=:sid AND target='tv'"),{'s':snapshot.model_dump_json(exclude_none=True),'sid':row['session_id']})
+                conn.execute(text("UPDATE director_operators SET used='[\"tv\"]' WHERE session_id=:sid"),{'sid':row['session_id']})
+            return reply({'status':'recorded','replayed':False})
+    except SQLAlchemyError:
+        raise HTTPException(503,'Conversation not confirmed; retry same request') from None
