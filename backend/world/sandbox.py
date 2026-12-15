@@ -282,6 +282,9 @@ def expected_quantity(conn, wid, aid, iid):
             else:
                 delta = 0
             expected += delta
+        elif kind == 'equipment_create' and event['result']['item_id'] == iid:
+            if event['request']['owner_id'] == aid:
+                expected += 1
         elif kind == 'reward_grant' and event['request']['item'] == iid:
             p = event['request']
             expected += p['quantity'] if aid == p['actor_id'] else -p['quantity'] if aid == p['source'] else 0
