@@ -1,0 +1,2 @@
+# Proezas ofensivas autorizadas
+Proeza registrada, autorizada em combat_access.offensive, teste base fixado e alvo NPC revelado. Integra ataque, reação, magníficos e custos de PH existentes; desconta ativação mesmo em falha, valida saldo combinado com bônus e repetição antes de alterar estado, compartilha activate. Não adiciona dano base customizado, área, movimento ou novas regras oficiais. Ataque básico e replay legado preservados. Seletor no operador, preparo JSON privado. Teste integrado de reação, falha, PH, replay, autorização e persistência. CI pendente.

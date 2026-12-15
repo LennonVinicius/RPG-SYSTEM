@@ -1,0 +1,7 @@
+# F08-C / F12-D — Ataque básico, reação e dano
+
+Base 53e83c9, CI 49438989293 success. Referência: edição brasileira RetroPunk 2017, pp. 64, 66, 74–75, 97. Integração em /studio/combat. Dados físicos, defesa opcional, dificuldade efetiva maior entre fixa e reação; reação substitui apenas se superar a dificuldade fixa (empate mantém dificuldade fixa, interpretação literal adotada). Sucessos defensivos cancelam tipos correspondentes primeiro, depois excedentes; empate total falha. Dano básico 1 em acerto, mais um por magnífico restante explicitamente alocado. HP zero não é derrota por si; dano excedente exige condição de derrota indicada pelo mestre. Prévia somente leitura, revisão de combate, UUID idempotente, atualização de ficha e histórico atômicos. Sem alteração de tela ou percepção automática.
+
+Escopo deliberadamente limitado a ataque básico sem efeitos especiais de dano, armadura, estados ou proezas. Mestre determina dados, limiares e dificuldade; UI deriva quantidade pela entrada física. Não automatiza gasto de ações/PH, limite de ataque por turno, duração/sequela de derrota, impossibilidade de agir por condições, recuperação de cena, contra-ataque, dano modificado ou movimento. Turno atual obrigatório; avanço manual. HP existente representa caixas restantes; não altera fichas antigas ou escolhe quantidade máxima. Outros efeitos permanecem manuais; não é homologação integral do combate.
+
+Dois testes unitários e um de integração adicionados, CI pendente. Sem execução local nesta rodada. Nenhuma campanha real ou crédito utilizado.

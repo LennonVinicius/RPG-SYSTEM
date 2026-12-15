@@ -1,0 +1,3 @@
+# Direção de interface: mesa presencial
+TV = fundos, retratos estáticos, diálogo, cinemática e painel de heróis. Projetor = mapa, miniaturas físicas, áreas, efeitos e HUD junto aos assentos (ainda não implementado). Notebook/tablet = controle de ações, combate, comércio, fichas e áudio. Evitar expressões automáticas e tarefas de NPCs.
+Esta rodada reorganiza /studio, permite iniciar pareamento sem sair do painel, oferece links para cada tela, cards de HP/PH/XP/condições no painel e inventário dos PCs no operador. Ferramentas avançadas recolhidas; APIs e autorização mantidas. Correção de campo obrigatório da missão do ensaio. Não é uma reformulação completa: ainda há telas separadas, HUD da TV/assentos, efeitos sincronizados e checkout simples por fazer. CI pendente.

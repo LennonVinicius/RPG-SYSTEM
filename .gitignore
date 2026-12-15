@@ -16,3 +16,12 @@ dist/
 !/models/.gitkeep
 /assets/*/*
 !/assets/*/.gitkeep
+
+/backups/
+.bebox-backup-*
+
+/.venv-piper/
+*.onnx
+*.onnx.json
+
+/.venv-whisper/

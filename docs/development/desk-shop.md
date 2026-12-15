@@ -1,0 +1,2 @@
+# Controle de cenas e comércio
+/‌operator/desk oferece seleção de NPC atual, exibição de cenário/loja, compra e venda com catálogo preparado no editor guiado, saldo e inventário real de heróis. A TV não altera o mapa do projetor no perfil duplo. Regras por local/contato/item, preço revalidado, dois movimentos de estoque e percepção em uma transação, replay por UUID. Não revela saldo do mercador. Venda de último item equipado bloqueada. Apenas contatos e local revelados; viagens continuam no fluxo existente. Não é o HUD de assentos nem uma interface final; CI pendente.
