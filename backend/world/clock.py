@@ -1,4 +1,4 @@
-"""Manual fictional time and daily schedules. No automatic world mutations."""
+"""Fictional time, daily schedules and opt-in execution of routine transitions."""
 import json
 from typing import Annotated, Literal
 
@@ -70,6 +70,7 @@ class Edit(Schedule):
 class Advance(ResolvedAction):
     revision: int = Field(ge=0)
     minutes: int = Field(ge=1, le=7*DAY)
+    simulate_routines: bool = False
 
 
 def current(conn, wid):
@@ -150,11 +151,56 @@ def edit(request: Request, wid: str, body: Edit):
         raise HTTPException(503, 'Database unavailable; reload clock') from None
 
 
+def routine_transitions(schedule, start, end):
+    """Compute real changes at daily boundaries, not every minute of elapsed time."""
+    grouped = {}
+    for routine in schedule.routines:
+        grouped.setdefault(routine.actor_id, []).append(routine)
+    transitions = []
+    for aid, routines in grouped.items():
+        boundaries = {b % DAY for r in routines for b in (r.start, r.end)}
+        def activity(minute):
+            r = next((r for r in routines if r.active(minute % DAY)), None)
+            return {'scene_id':r.scene_id,'activity':r.activity} if r else None
+        for day in range(start // DAY, end // DAY + 1):
+            for boundary in sorted(boundaries):
+                at = day * DAY + boundary
+                if not start < at <= end:
+                    continue
+                before, after = activity(at-1), activity(at)
+                if before != after:
+                    transitions.append({'actor_id':aid,'minute':at,'before':before,'after':after})
+    return sorted(transitions,key=lambda x:(x['minute'],x['actor_id']))
+
+
+def routine_observations(conn,wid,transitions):
+    grouped = {}
+    scene_names = {}
+    for t in transitions:
+        actor(conn,wid,t['actor_id'])
+        info = time_info(t['minute'])
+        after = t['after']
+        if after:
+            sid = after['scene_id']
+            if sid not in scene_names:
+                scene_names[sid] = get_scene(conn,sid)['name']
+            action = 'Iniciei '+after['activity']+' em '+scene_names[sid]+'.'
+        else:
+            action = 'Encerrei minha atividade programada.'
+        grouped.setdefault(t['actor_id'],[]).append(
+            f'Dia {info["day"]}, {info["hour"]:02d}:{info["minute_of_hour"]:02d}: {action}')
+    # The private event retains every transition; subjective memory retains
+    # a bounded summary with the most recent activities.
+    return {aid:(' '.join(lines[-5:]))[-1100:] for aid,lines in grouped.items()}
+
+
 @router.post(PATH + '/advance')
 def advance(request: Request, wid: str, body: Advance):
     local_only(request)
     checked_uuid(body.request_id)
     proposed = {**body.model_dump(), 'kind':'clock_advance'}
+    if not body.simulate_routines:
+        proposed.pop('simulate_routines')  # preserve replay of legacy clock events
     try:
         with request.app.state.engine.begin() as conn:
             master(conn, request)
@@ -170,6 +216,11 @@ def advance(request: Request, wid: str, body: Advance):
                 raise HTTPException(409, 'Clock limit reached')
             store(conn, wid, new_minute, revision, schedule)
             result = {**time_info(new_minute), 'revision':revision+1}
-            return reply(append_event(conn, wid, body.request_id, {'kind':'clock_advance','request':proposed,'result':result}, {}))
+            observations = {}
+            if body.simulate_routines:
+                transitions = routine_transitions(schedule,minute,new_minute)
+                result['routine_transitions'] = transitions
+                observations = routine_observations(conn,wid,transitions)
+            return reply(append_event(conn, wid, body.request_id, {'kind':'clock_advance','request':proposed,'result':result}, observations))
     except SQLAlchemyError:
         raise HTTPException(503, 'Database unavailable; retry with same request id') from None
