@@ -24,7 +24,7 @@ from backend.events.automatic import trigger
 from backend.combat.tracker import sheet
 from backend.director.travel import Route, validate_routes, travel_options, current_location, Travel, travel_core
 from backend.world.sandbox import previous_event
-from backend.director import initiatives, contextual_initiatives, encounters, intent_selection, compound
+from backend.director import initiatives, contextual_initiatives, encounters, intent_selection, compound, compound_queue
 
 router=APIRouter()
 ADMIN='/api/v1/director/guided'
@@ -197,7 +197,7 @@ def public(conn,row):
             'contacts':contacts(conn,row['world_id'],cfg.contacts),
             'initiatives':initiatives.options(conn,row['world_id'],cfg,row['revision']) if not pending(row) else [],
             'exploration':exploration_view(conn,row['world_id'],cfg.exploration,cfg.actors),
-            'pending':pending(row),'routine_plan_available':routine_plan(pending(row)) is not None,'initiative_history':initiative_history(conn,row['world_id'],cfg.actors),'history':history(conn,row['world_id'])}
+            'pending':pending(row),'compound_queue':compound_queue.visible(conn,row['world_id'],cfg.actors),'routine_plan_available':routine_plan(pending(row)) is not None,'initiative_history':initiative_history(conn,row['world_id'],cfg.actors),'history':history(conn,row['world_id'])}
 
 
 def checked(row,body,phase):
@@ -325,6 +325,73 @@ def intent_context(conn,row,body):
     return choices,opportunities
 
 
+def queue_guard(conn,row,body):
+    checked_uuid(body.request_id)
+    if row['revision']!=body.revision or pending(row):
+        raise HTTPException(409,'Finish current action or refresh')
+
+
+@router.post(OP+'/compound/create')
+def create_compound(request:Request,body:compound_queue.Create):
+    try:
+        with request.app.state.engine.begin() as conn:
+            row=bound(conn,request);wid=row['world_id'];cfg=config(row)
+            checked_uuid(body.request_id)
+            proposed={'operation':'compound_create',**body.model_dump()}
+            if previous_event(conn,wid,body.request_id,proposed) is not None:
+                return reply(public(conn,row))
+            queue_guard(conn,row,body)
+            if body.actor_id not in cfg.actors:
+                raise HTTPException(403,'Actor not authorized')
+            compound_queue.create(conn,wid,body)
+            append_event(conn,wid,body.request_id,{'kind':'compound_control','request':proposed,'result':{'created':True}},{})
+            return reply(save(conn,row,None))
+    except SQLAlchemyError:
+        raise HTTPException(503,'Sequence not confirmed; refresh') from None
+
+
+@router.post(OP+'/compound/next')
+def next_compound(request:Request,body:compound_queue.Command):
+    try:
+        with request.app.state.engine.begin() as conn:
+            row=bound(conn,request);wid=row['world_id'];cfg=config(row)
+            q=compound_queue.visible(conn,wid,cfg.actors)
+            checked_uuid(body.request_id)
+            if q and q['status']=='running' and q['active_request']==body.request_id:
+                return reply(public(conn,row))
+            queue_guard(conn,row,body)
+            if not q or q['status']!='ready':
+                raise HTTPException(409,'Sequence not ready')
+            if conn.execute(text('SELECT 1 FROM world_events WHERE world_id=:w AND request_id=:r'),{'w':wid,'r':body.request_id}).scalar_one_or_none():
+                raise HTTPException(409,'Request already recorded')
+            attempt_body=Attempt(revision=body.revision,request_id=body.request_id,actor_id=q['actor_id'],attempt=q['steps'][q['index']]['attempt'])
+            proposal=build_attempt(conn,row,attempt_body)
+            compound_queue.start(conn,wid,q,body.request_id)
+            return reply(save(conn,row,proposal))
+    except SQLAlchemyError:
+        raise HTTPException(503,'Step not confirmed; refresh') from None
+
+
+@router.post(OP+'/compound/abandon')
+def abandon_compound(request:Request,body:compound_queue.Command):
+    try:
+        with request.app.state.engine.begin() as conn:
+            row=bound(conn,request);wid=row['world_id'];cfg=config(row)
+            checked_uuid(body.request_id)
+            proposed={'operation':'compound_abandon',**body.model_dump()}
+            if previous_event(conn,wid,body.request_id,proposed) is not None:
+                return reply(public(conn,row))
+            queue_guard(conn,row,body)
+            q=compound_queue.visible(conn,wid,cfg.actors)
+            if not q:
+                raise HTTPException(409,'No sequence')
+            compound_queue.abandon(conn,wid,q)
+            append_event(conn,wid,body.request_id,{'kind':'compound_control','request':proposed,'result':{'abandoned':True}},{})
+            return reply(save(conn,row,None))
+    except SQLAlchemyError:
+        raise HTTPException(503,'Sequence not confirmed; refresh') from None
+
+
 @router.post(OP+'/decompose')
 def decompose(request:Request,body:intent_selection.Query):
     with request.app.state.engine.connect() as conn:
@@ -406,6 +473,9 @@ def revise_attempt(request:Request,body:ReviseAttempt):
             p=checked(row,body,'plan')
             if p['actor_id']!=body.actor_id:
                 raise HTTPException(422,'Cannot change the acting character')
+            q=compound_queue.get(conn,row['world_id'])
+            if q and q['active_request']==body.request_id and body.attempt!=p['attempt']:
+                raise HTTPException(422,'Queued step text is fixed; cancel and reconsider the sequence')
             return reply(save(conn,row,build_attempt(conn,row,body)))
     except SQLAlchemyError:
         raise HTTPException(503,'Revision not confirmed; refresh') from None
@@ -424,6 +494,7 @@ def cancel_attempt(request:Request,body:RoutineStep):
             p=checked(row,body,'plan')
             append_event(conn,wid,body.request_id,{'kind':'guided_cancelled','request':proposed,
                          'result':{'cancelled':True,'actor_id':p['actor_id']}},{})
+            compound_queue.finish(conn,wid,body.request_id,'cancelled')
             return reply(save(conn,row,None))
     except SQLAlchemyError:
         raise HTTPException(503,'Cancellation not confirmed; refresh') from None
@@ -537,6 +608,7 @@ def finish_action(conn,row,body,narration):
     if announcement:
         result['announcements']=[announcement]
     append_event(conn,wid,body.request_id,payload,observers)
+    compound_queue.finish(conn,wid,body.request_id,p['outcome'])
     snapshot=PublicSnapshot(scene=config(row).scene,kind='dialogue',line=narration.narration,
         content={'name':'Narração atual','npc':narration.speaker,'items':[]})
     targets={'tv_projector':['tv'],'projector_only':['projector'],'printed_tablet':[]}[config(row).display_mode]
