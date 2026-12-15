@@ -27,6 +27,7 @@ from backend.campaigns.sessions import router as campaign_router
 from backend.campaigns.rewards import router as rewards_router
 from backend.inventory.equipment import router as equipment_router
 from backend.director.dashboard import router as dashboard_router
+from backend.director.operator import router as operator_router
 from backend.core.database import make_engine, schema_ready
 
 logger = logging.getLogger("bebox")
@@ -68,6 +69,7 @@ def create_app(settings: Settings | None = None):
     app.include_router(rewards_router)
     app.include_router(equipment_router)
     app.include_router(dashboard_router)
+    app.include_router(operator_router)
 
     @app.get("/health/live")
     def live():
