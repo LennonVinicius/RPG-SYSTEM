@@ -102,6 +102,24 @@ class Finish(Step):
     npc_context_token:str|None=Field(default=None,pattern=r'^[a-f0-9]{64}$')
 
 
+class RoutineStep(Step):
+    confirmed:Literal[True]
+
+
+def routine_plan(p):
+    """Only explicit, already-authorized interaction selections are eligible."""
+    if not p or p['phase']!='plan':
+        return None
+    if p.get('contact'):
+        return Plan(category='dialogue',instruction='Conversa comum com o personagem selecionado.',test=None)
+    option=p.get('opportunity') or {}
+    if option.get('kind') in ('purchase','gift'):
+        return Plan(category='commerce',instruction='Resolver a transferência autorizada sem teste adicional.',test=None)
+    if option.get('kind')=='move':
+        return Plan(category='movement',instruction='Deslocar pela conexão de áreas autorizada.',test=None)
+    return None
+
+
 class AnnouncementDispatch(Strict):
     revision:int=Field(ge=1)
     sequence:int=Field(ge=1)
@@ -179,7 +197,7 @@ def public(conn,row):
             'contacts':contacts(conn,row['world_id'],cfg.contacts),
             'initiatives':initiatives.options(conn,row['world_id'],cfg,row['revision']) if not pending(row) else [],
             'exploration':exploration_view(conn,row['world_id'],cfg.exploration,cfg.actors),
-            'pending':pending(row),'initiative_history':initiative_history(conn,row['world_id'],cfg.actors),'history':history(conn,row['world_id'])}
+            'pending':pending(row),'routine_plan_available':routine_plan(pending(row)) is not None,'initiative_history':initiative_history(conn,row['world_id'],cfg.actors),'history':history(conn,row['world_id'])}
 
 
 def checked(row,body,phase):
@@ -358,6 +376,20 @@ def apply_effect(conn,row,p):
     p['effect']=resolve_effect(conn,row['world_id'],p['request_id'],option,p['outcome']=='success')
     if p['effect']['status']!='applied':
         p['outcome']='failure'
+
+
+@router.post(OP+'/routine-plan')
+def accept_routine_plan(request:Request,body:RoutineStep):
+    try:
+        with request.app.state.engine.begin() as conn:
+            row=bound(conn,request)
+            p=checked(row,body,'plan')
+            proposal=routine_plan(p)
+            if proposal is None:
+                raise HTTPException(422,'Action needs a specific plan or adjudication')
+            return reply(set_plan(conn,row,body,proposal))
+    except SQLAlchemyError:
+        raise HTTPException(503,'Routine not confirmed; refresh before continuing') from None
 
 
 @router.post(OP+'/plan')

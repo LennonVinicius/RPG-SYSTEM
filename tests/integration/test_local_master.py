@@ -70,3 +70,51 @@ def test_manual_mode_cannot_auto_commit(tmp_path):
         h,v,w,op=init(c,'manual');d=attempt(c,op)
         assert c.post(OP+'/advance-ai',headers=op,json=step(d)).status_code==403
         assert c.get(OP,headers=op).json()==d
+
+
+def test_routine_purchase_resolves_without_model_and_only_once(tmp_path,monkeypatch):
+    from test_guided_effects import option,stock
+    s=Settings(tmp_path/'routine.db');upgrade_database(s)
+    with client(s) as c:
+        h,v,w,op=init(c,'manual')
+        cfg=c.get(BASE+'/guided/'+w.rsplit('/',1)[1],headers=h).json()['configuration']
+        assert c.put(BASE+'/guided',headers=h,json=cfg|dict(world_id=w.rsplit('/',1)[1],confirmed=True,opportunities=[option('purchase',unit_price=5)])).status_code==200
+        d=c.get(OP,headers=op).json()
+        r=c.post(OP+'/attempt',headers=op,json=dict(revision=d['revision'],request_id=str(uuid4()),actor_id='hero',attempt='Compro o mapa',opportunity_id='offer'))
+        assert r.status_code==200,r.text
+        d=r.json();assert d['routine_plan_available'] is True
+        def fail(*args):
+            raise AssertionError('Routine cannot invoke model')
+        monkeypatch.setattr(ollama,'generate',fail)
+        body=dict(revision=d['revision'],request_id=d['pending']['request_id'],confirmed=True)
+        assert c.post(OP+'/routine-plan',headers=v,json=body).status_code==401
+        r=c.post(OP+'/routine-plan',headers=op,json=body);assert r.status_code==200,r.text
+        assert r.json()['pending']['effect']['status']=='applied'
+        assert r.json()['routine_plan_available'] is False
+        assert c.post(OP+'/routine-plan',headers=op,json=body).status_code==409
+        assert stock(c,h,w,'hero','coin')==15
+        assert stock(c,h,w,'hero','map')==1
+    with client(s) as c:
+        assert c.get(OP,headers=op).json()['pending']['phase']=='narrate'
+        assert stock(c,h,w,'hero','coin')==15
+
+
+def test_routine_never_bypasses_free_action_or_theft(tmp_path):
+    from test_guided_effects import option,stock
+    s=Settings(tmp_path/'routine-block.db');upgrade_database(s)
+    with client(s) as c:
+        h,v,w,op=init(c)
+        d=attempt(c,op)
+        assert d['routine_plan_available'] is False
+        body=dict(revision=d['revision'],request_id=d['pending']['request_id'],confirmed=True)
+        assert c.post(OP+'/routine-plan',headers=op,json=body).status_code==422
+        assert c.get(OP,headers=op).json()==d
+        d=c.post(OP+'/plan',headers=op,json=dict(revision=body['revision'],request_id=body['request_id'],plan=dict(category='inspection',instruction='Observe',test=None))).json()
+        assert c.post(OP+'/finish',headers=op,json=dict(revision=d['revision'],request_id=body['request_id'],confirmed=True,narration=dict(speaker='Narrador',narration='Nada acontece.'))).status_code==200
+        cfg=c.get(BASE+'/guided/'+w.rsplit('/',1)[1],headers=h).json()['configuration']
+        assert c.put(BASE+'/guided',headers=h,json=cfg|dict(world_id=w.rsplit('/',1)[1],confirmed=True,opportunities=[option()])).status_code==200
+        d=c.get(OP,headers=op).json()
+        d=c.post(OP+'/attempt',headers=op,json=dict(revision=d['revision'],request_id=str(uuid4()),actor_id='hero',attempt='Tento furtar',opportunity_id='offer')).json()
+        assert d['routine_plan_available'] is False
+        assert c.post(OP+'/routine-plan',headers=op,json=dict(revision=d['revision'],request_id=d['pending']['request_id'],confirmed=True)).status_code==422
+        assert stock(c,h,w,'merchant','map')==1
