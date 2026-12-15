@@ -13,7 +13,7 @@ from backend.combat.tracker import combat
 from backend.world.journey import active
 from backend.world.clock import current,store,MAX_MINUTE,time_info,routine_transitions,routine_observations
 from backend.events.story import statuses
-from backend.director import encounters
+from backend.director import encounters, contextual_art
 from backend.cinema.library import get as scene
 from backend.maps.layout import AreaId
 from backend.maps.tracker import current as map_current,save as map_save
@@ -142,7 +142,7 @@ def travel_core(conn,row,cfg,body,proposed):
     conn.execute(text('UPDATE director_displays SET snapshot=:s,revision=revision+1 WHERE session_id=:sid'),{'s':blank,'sid':row['session_id']})
     if new.display_mode=='tv_projector':
         light='night' if time_info(arrival)['phase']=='night' else 'day'
-        snap=PublicSnapshot(scene=art,kind='scene',light=light,content={'name':dest['name'],'npc':'','items':[]})
+        snap=PublicSnapshot(scene=art,kind='scene',light=light,art_view=contextual_art.select(conn,wid,new.visual_rules),content={'name':dest['name'],'npc':'','items':[]})
         conn.execute(text("UPDATE director_displays SET snapshot=:s,revision=revision+1 WHERE session_id=:sid AND target='tv'"),{'s':snap.model_dump_json(exclude_none=True),'sid':row['session_id']})
     if new.display_mode!='printed_tablet':
         v=exploration_view(conn,wid,new.exploration,new.actors)

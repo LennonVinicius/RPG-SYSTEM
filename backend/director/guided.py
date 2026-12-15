@@ -25,6 +25,7 @@ from backend.events.automatic import trigger
 from backend.combat.tracker import sheet
 from backend.director.travel import Route, validate_routes, travel_options, current_location, Travel, travel_core
 from backend.world.sandbox import previous_event
+from backend.director import contextual_art
 from backend.director import initiatives, contextual_initiatives, encounters, intent_selection, compound, compound_queue, npc_rest, npc_meal
 
 router=APIRouter()
@@ -54,6 +55,7 @@ class Config(Strict):
     npc_food_items:list[Identifier]=Field(default_factory=list,max_length=40)
     initiative_rules:list[contextual_initiatives.Rule]=Field(default_factory=list,max_length=40)
     encounter_table:encounters.Table|None=None
+    visual_rules:list[contextual_art.Visual]=Field(default_factory=list,max_length=80)
 
 
 class Configure(Config):
@@ -263,6 +265,7 @@ def configure(request:Request,body:Configure):
             validate_exploration(conn,body.world_id,cfg.exploration)
             validate_access(conn,body.world_id,cfg.combat_access,cfg.actors)
             validate_contacts(conn,body.world_id,cfg.contacts)
+            contextual_art.validate(conn,body.world_id,cfg.visual_rules)
             npc_meal.validate_food(conn,body.world_id,cfg.npc_food_items)
             contextual_initiatives.validate(conn,body.world_id,cfg)
             if cfg.encounter_table is not None:
@@ -696,7 +699,9 @@ def finish_action(conn,row,body,narration):
         result['announcements']=[announcement]
     append_event(conn,wid,body.request_id,payload,observers)
     compound_queue.finish(conn,wid,body.request_id,p['outcome'])
-    snapshot=PublicSnapshot(scene=config(row).scene,kind='dialogue',line=narration.narration,
+    cfg=config(row)
+    visual=contextual_art.select(conn,wid,cfg.visual_rules,p['contact']['id'] if p.get('contact') else None)
+    snapshot=PublicSnapshot(scene=cfg.scene,kind='dialogue',line=narration.narration,art_view=visual,
         content={'name':'Narração atual','npc':narration.speaker,'items':[]})
     targets={'tv_projector':['tv'],'projector_only':['projector'],'printed_tablet':[]}[config(row).display_mode]
     handoff=encode({'title':'Narração atual','targets':targets,'snapshot':snapshot.model_dump(exclude_none=True)}) if targets else None

@@ -88,3 +88,49 @@ def test_changed_memory_blocks_stale_npc_draft(tmp_path,monkeypatch):
         r=c.post(OP+'/generate',headers=op,json=dict(revision=d['revision'],request_id=rid,model='qwen3:1.7b')).json()
         assert c.post(OP+'/finish',headers=op,json=b|{'npc_context_token':r['npc_context_token']}).status_code==200
         assert 'permaneceu em silêncio' in str(c.get(w+'/knowledge/merchant',headers=h).json())
+
+
+def test_contextual_art_is_gated_by_visit_speaker_and_event(tmp_path):
+    from test_art_assets import create,attach,ART
+    from test_story_events import definition,resolution
+    s=Settings(tmp_path/'contextual-art.db');upgrade_database(s)
+    with client(s) as c:
+        h,v,w,op,lid=setup_contact(c)
+        # Location helper uses bakery; verify against persisted visit.
+        locs=c.get(w+'/journey',headers=h).json()['locations']
+        scene_id=next(x['scene_id'] for x in locs if x['id']==lid)
+        bg=create(c,h,scene_id=scene_id);future=create(c,h,scene_id=scene_id,title='PRIVATE_ART')
+        portrait=create(c,h,scene_id=None,character_id='smith',expression='neutro')
+        wrong=create(c,h,scene_id=None,character_id='baker',expression='neutro')
+        for asset in (bg,future,portrait,wrong):
+            assert attach(c,h,asset).status_code==200
+        eid=c.post(w+'/story-events',headers=h,json=definition()).json()['event_id']
+        cfg=c.get(BASE+'/guided/'+w.rsplit('/',1)[1],headers=h).json()['configuration']
+        rule=dict(location_id=lid,npc_id='merchant',background=bg,portrait=portrait)
+        cfg.update(world_id=w.rsplit('/',1)[1],confirmed=True,visual_rules=[rule,rule|dict(prerequisite_id=eid,background=future)])
+        assert c.put(BASE+'/guided',headers=h,json=cfg|{'visual_rules':[rule|{'portrait':wrong}]}).status_code==422
+        assert c.put(BASE+'/guided',headers=h,json=cfg).status_code==200
+        assert future not in c.get(OP,headers=op).text
+        rid,d=begin(c,op)
+        r=c.post(OP+'/finish',headers=op,json=dict(revision=d['revision'],request_id=rid,confirmed=True,narration=dict(speaker='Mercador',narration='Olá.')))
+        assert r.status_code==200,r.text
+        handoff=c.get('/api/v1/operator',headers=op).json()
+        assert future not in str(handoff)
+        assert c.post('/api/v1/operator/publish',headers=op,json=dict(revision=handoff['revision'],target='tv',confirmed=True)).status_code==200
+        display=c.get(BASE+'/display/tv',headers=v).json()
+        assert display['snapshot']['art_view']==dict(background=bg,portrait=portrait)
+        def url(asset,rev):
+            return BASE+'/display/tv/art/'+asset+'?revision='+str(rev)
+        rev=display['revision']
+        assert c.get(url(future,rev),headers=v).status_code==404
+        assert c.get(url(portrait,rev),headers=v).status_code==200
+        assert c.post(w+'/story-events/'+eid+'/resolve',headers=h,json=resolution()).status_code==200
+        rid,d=begin(c,op)
+        assert c.post(OP+'/finish',headers=op,json=dict(revision=d['revision'],request_id=rid,confirmed=True,narration=dict(speaker='Mercador',narration='Agora compreendo.'))).status_code==200
+        handoff=c.get('/api/v1/operator',headers=op).json()
+        assert c.post('/api/v1/operator/publish',headers=op,json=dict(revision=handoff['revision'],target='tv',confirmed=True)).status_code==200
+        display=c.get(BASE+'/display/tv',headers=v).json()
+        assert display['snapshot']['art_view']==dict(background=future,portrait=portrait)
+        assert c.get(url(bg,rev),headers=v).status_code==404
+        assert c.get(url(future,display['revision']),headers=v).status_code==200
+        assert 'PRIVATE_ART' not in str(display)
