@@ -100,13 +100,13 @@ class MapPrint(BaseModel):
 
 
 @router.post(PATH+'/map')
-def print_map(request:Request,wid:str,body:MapPrint):
+def print_map(request:Request,wid:str,body:MapPrint,location_id:Identifier | None = None):
     local_only(request)
     if not body.confirmed or len(set(body.areas))!=len(body.areas):
         raise HTTPException(422,'Confirm distinct visible areas')
     with request.app.state.engine.connect() as conn:
         master(conn,request);world(conn,wid)
-        _,revision,layout,_=current(conn,wid)
+        _,revision,layout,_=current(conn,wid,location_id)
         if revision!=body.revision:
             raise HTTPException(409,'Map revision changed')
         selected={a.id:a for a in layout.areas if a.id in body.areas}
