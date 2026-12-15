@@ -44,3 +44,25 @@ def test_preview_trade_updates_only_purchaser_seat_and_preserves_map(tmp_path,mo
         assert call('GET',OP+'/desk',token=token)['actors'][1]['items']['map']==1
         monkeypatch.setattr(party_display,'time',lambda:result['trade_at']+20)
         assert all('trade' not in a for a in call('GET',BASE+'/display/projector',token=projector)['party_view'])
+
+
+def test_browser_sample_workflow_opens_real_shop_and_map(tmp_path):
+    from uuid import uuid4
+    s=Settings(tmp_path/'browser-sample.db');upgrade_database(s)
+    with client(s) as c:
+        def call(method,path,body=None,token=None):
+            r=c.request(method,path,json=body,headers={'Authorization':'Bearer '+token} if token else {})
+            assert r.status_code in (200,201),(path,r.status_code,r.text)
+            return r.json()
+        session=call('POST',BASE+'/sessions',{})
+        m=session['master_token'];p=call('GET',BASE+'/sample-package',token=m)
+        token=call('POST',BASE+'/operator',{},m)['operator_token']
+        wid=call('POST',BASE+'/campaign-import',dict(package=p,request_id=str(uuid4()),confirmed=True),m)['world_id']
+        call('PUT',BASE+'/guided',dict(world_id=wid,confirmed=True,**p['configuration']),m)
+        state=call('GET',OP+'/desk',token=token)
+        call('POST',OP+'/campaign/map',dict(token=state['map_token'],target='projector',confirmed=True),token)
+        call('POST',OP+'/desk/show',dict(token=state['token'],npc_id='merchant',kind='shop',confirmed=True),token)
+        state=call('GET',OP+'/desk',token=token)
+        assert len(state['actors'])==4 and state['preview']['snapshot']['kind']=='shop'
+        assert call('GET',BASE+'/display/projector',token=session['viewers']['projector'])['snapshot']['kind']=='map'
+        assert len(call('GET',BASE+'/display/tv',token=session['viewers']['tv'])['party_view'])==4

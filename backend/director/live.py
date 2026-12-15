@@ -136,12 +136,12 @@ def reply(content, status=200):
 
 @router.get("/", include_in_schema=False)
 def home():
-    return RedirectResponse("/studio")
+    return RedirectResponse("/operator/desk")
 
 
 @router.get("/master", include_in_schema=False)
 def master_home():
-    return RedirectResponse("/studio")
+    return RedirectResponse("/operator/desk")
 
 
 @router.get("/studio/legacy-direction", include_in_schema=False)

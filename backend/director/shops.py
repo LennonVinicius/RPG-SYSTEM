@@ -126,6 +126,10 @@ def guard(conn,row,cfg,token):
 def page():
     return FileResponse(ROOT/'desk.html',headers=HEADERS)
 
+@router.get('/live/assets/sample-start.js',include_in_schema=False)
+def sample_script():
+    return FileResponse(ROOT/'sample-start.js',headers=HEADERS)
+
 @router.get('/live/assets/desk.js',include_in_schema=False)
 def script():
     return FileResponse(ROOT/'desk.js',headers=HEADERS)

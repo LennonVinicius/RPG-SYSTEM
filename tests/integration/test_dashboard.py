@@ -50,8 +50,12 @@ def test_main_entry_no_longer_legacy_direction(tmp_path):
     with client(s) as c:
         for route in ('/','/master'):
             r=c.get(route,follow_redirects=False)
-            assert r.headers['location']=='/studio'
+            assert r.headers['location']=='/operator/desk'
         assert 'id="sample"' in c.get('/studio').text
+        page=c.get('/')
+        assert 'id="desk-sample"' in page.text and 'id="scene-cards"' in page.text and 'id="heroes"' in page.text
+        assert 'Ferramentas avançadas do mestre' not in page.text
+        assert c.get('/live/assets/sample-start.js').status_code==200
         assert c.get('/studio/legacy-direction').status_code==200
         h,_,_=setup(c)
         assert c.get(BASE+'/sample-package').status_code==401
