@@ -13,6 +13,7 @@ from backend.combat.tracker import combat
 from backend.world.journey import active
 from backend.world.clock import current,store,MAX_MINUTE,time_info,routine_transitions,routine_observations
 from backend.events.story import statuses
+from backend.director import encounters
 from backend.cinema.library import get as scene
 from backend.maps.layout import AreaId
 from backend.maps.tracker import current as map_current,save as map_save
@@ -145,7 +146,11 @@ def travel_core(conn,row,cfg,body,proposed):
         v=exploration_view(conn,wid,new.exploration,new.actors)
         if v:
             publish_map(conn,row,new.exploration,new.actors,v['token'],'projector')
+    encounter=encounters.selected(conn,wid,cfg.encounter_table,route.destination_id,arrival)
     for aid in cfg.actors:
         observations[aid]='O grupo chegou a '+dest['name']+'.'
+        if encounter:
+            observations[aid]+=' '+encounter.speaker+': '+encounter.narration
     append_event(conn,wid,body.request_id,{'kind':'guided_travel','request':proposed,'result':{
-        'location_id':route.destination_id,'origin_id':route.origin_id,'minute':arrival,'routine_transitions':transitions}},observations)
+        'location_id':route.destination_id,'origin_id':route.origin_id,'minute':arrival,'routine_transitions':transitions,
+        **({'encounter':{'entry_id':encounter.id,'speaker':encounter.speaker,'narration':encounter.narration}} if encounter else {})}},observations)

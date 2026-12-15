@@ -24,7 +24,7 @@ from backend.events.automatic import trigger
 from backend.combat.tracker import sheet
 from backend.director.travel import Route, validate_routes, travel_options, current_location, Travel, travel_core
 from backend.world.sandbox import previous_event
-from backend.director import initiatives, contextual_initiatives
+from backend.director import initiatives, contextual_initiatives, encounters
 
 router=APIRouter()
 ADMIN='/api/v1/director/guided'
@@ -50,6 +50,7 @@ class Config(Strict):
     routes:list[Route]=Field(default_factory=list,max_length=80)
     npc_initiatives:bool=False
     initiative_rules:list[contextual_initiatives.Rule]=Field(default_factory=list,max_length=40)
+    encounter_table:encounters.Table|None=None
 
 
 class Configure(Config):
@@ -157,6 +158,7 @@ def public(conn,row):
             'display_mode':cfg.display_mode,
             'master_mode':cfg.master_mode,
             'location':current_location(conn,row['world_id']),
+            'arrival_encounter':encounters.public_current(conn,row['world_id']),
             'routes':travel_options(conn,row['world_id'],cfg.routes,row['revision']) if not pending(row) else [],
             'contacts':contacts(conn,row['world_id'],cfg.contacts),
             'initiatives':initiatives.options(conn,row['world_id'],cfg,row['revision']) if not pending(row) else [],
@@ -223,6 +225,8 @@ def configure(request:Request,body:Configure):
             validate_access(conn,body.world_id,cfg.combat_access,cfg.actors)
             validate_contacts(conn,body.world_id,cfg.contacts)
             contextual_initiatives.validate(conn,body.world_id,cfg)
+            if cfg.encounter_table is not None:
+                encounters.validate(conn,body.world_id,cfg.encounter_table)
             validate_routes(conn,body.world_id,cfg.actors,cfg.routes)
             old=find(conn,body.world_id)
             if old and pending(old) and config(old)!=cfg:
