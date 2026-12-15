@@ -18,6 +18,7 @@ from backend.director.guided_effects import Opportunity, validate_opportunities,
 from backend.director.guided_movement import Exploration, validate_exploration, exploration_view, movement_options, resolve_movement, publish_map
 from backend.director.live import Target
 from backend.director.combat_access import CombatAccess, validate_access
+from backend.director.private_cues import eligible_cues, choose_cue, cue_signature
 
 router=APIRouter()
 ADMIN='/api/v1/director/guided'
@@ -370,14 +371,24 @@ def generate(request:Request,body:Generate):
             raise HTTPException(409,'No AI step available')
         checked(row,body,p['phase'])
         phase=p['phase'];cls,messages=prompt_for(conn,row)
+        candidates=eligible_cues(conn,row['world_id'],p) if phase=='narrate' else []
+        signature=cue_signature(candidates)
     try:
-        raw,_=ollama.generate(body.model,messages,cls.model_json_schema())
-        suggestion=cls.model_validate_json(raw)
+        # The private model call can return only a selection, never public prose.
+        approved=choose_cue(body.model,p,candidates) if candidates else None
+        if approved is not None:
+            suggestion=cls.model_validate(approved)
+        else:
+            raw,_=ollama.generate(body.model,messages,cls.model_json_schema())
+            suggestion=cls.model_validate_json(raw)
     except ollama.ModelError as exc:
         raise HTTPException(503,exc.code) from None
     except ValidationError:
         raise HTTPException(502,'Invalid AI suggestion; action remains pending') from None
     # Generation is a proposal only. Operator explicitly accepts it; no mutation here.
     with request.app.state.engine.connect() as conn:
-        checked(bound(conn,request),body,phase)
+        latest=bound(conn,request)
+        current=checked(latest,body,phase)
+        if phase=='narrate' and cue_signature(eligible_cues(conn,latest['world_id'],current))!=signature:
+            raise HTTPException(409,'Narrative context changed; refresh')
     return reply({'phase':phase,'suggestion':suggestion.model_dump(),'revision':body.revision,'request_id':body.request_id})
