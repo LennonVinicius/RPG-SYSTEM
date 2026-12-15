@@ -372,6 +372,53 @@ def next_compound(request:Request,body:compound_queue.Command):
         raise HTTPException(503,'Step not confirmed; refresh') from None
 
 
+def replan_context(conn,row,revision):
+    if row['revision']!=revision or pending(row):
+        raise HTTPException(409,'Finish current action or refresh')
+    q=compound_queue.visible(conn,row['world_id'],config(row).actors)
+    if not q or q['status'] not in ('ready','blocked'):
+        raise HTTPException(409,'Sequence not available for revision')
+    return q
+
+
+@router.post(OP+'/compound/suggest-replan')
+def suggest_replan(request:Request,body:compound_queue.ReplanQuery):
+    with request.app.state.engine.connect() as conn:
+        row=bound(conn,request);wid=row['world_id']
+        q=replan_context(conn,row,body.revision)
+    try:
+        raw,_=ollama.generate(body.model,compound_queue.replan_messages(q),compound.Draft.model_json_schema())
+        draft=compound.Draft.model_validate_json(raw)
+    except ollama.ModelError as exc:
+        raise HTTPException(503,exc.code) from None
+    except ValidationError:
+        raise HTTPException(502,'Invalid revised sequence') from None
+    if len(draft.steps)>4-q['index']:
+        raise HTTPException(502,'Too many replacement steps')
+    with request.app.state.engine.connect() as conn:
+        row=bound(conn,request)
+        if row['world_id']!=wid or replan_context(conn,row,body.revision)!=q:
+            raise HTTPException(409,'Sequence changed; refresh')
+        return reply({'draft':draft.model_dump()})
+
+
+@router.post(OP+'/compound/replan')
+def replan_compound(request:Request,body:compound_queue.Replan):
+    try:
+        with request.app.state.engine.begin() as conn:
+            row=bound(conn,request);wid=row['world_id']
+            checked_uuid(body.request_id)
+            proposed={'operation':'compound_replan',**body.model_dump()}
+            if previous_event(conn,wid,body.request_id,proposed) is not None:
+                return reply(public(conn,row))
+            q=replan_context(conn,row,body.revision)
+            compound_queue.replan(conn,wid,q,body.steps)
+            append_event(conn,wid,body.request_id,{'kind':'compound_control','request':proposed,'result':{'replanned':True}},{})
+            return reply(save(conn,row,None))
+    except SQLAlchemyError:
+        raise HTTPException(503,'Revision not confirmed; refresh') from None
+
+
 @router.post(OP+'/compound/abandon')
 def abandon_compound(request:Request,body:compound_queue.Command):
     try:

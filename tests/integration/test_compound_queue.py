@@ -37,3 +37,42 @@ def test_compound_persists_and_blocks_dependency_after_failed_roll(tmp_path):
         assert stock(c,h,w,'merchant','map')==1
         r=c.post(OP+'/compound/abandon',headers=op,json=cmd(d));assert r.status_code==200,r.text
         assert r.json()['compound_queue']['status']=='abandoned'
+
+
+def test_replan_preserves_completed_outcome_and_requires_confirmation(tmp_path,monkeypatch):
+    from backend.intelligence import ollama
+    s=Settings(tmp_path/'replan.db');upgrade_database(s)
+    with client(s) as c:
+        h,v,w,op=init(c,'manual')
+        d=c.get(OP,headers=op).json()
+        steps=[dict(attempt='Distraio guarda',category='social',requires_previous_success=False),dict(attempt='Pego chave',category='theft',requires_previous_success=True)]
+        d=c.post(OP+'/compound/create',headers=op,json=cmd(d,actor_id='hero',steps=steps)).json()
+        d=c.post(OP+'/compound/next',headers=op,json=cmd(d)).json()
+        d=c.post(OP+'/cancel-attempt',headers=op,json=dict(revision=d['revision'],request_id=d['pending']['request_id'],confirmed=True)).json()
+        assert d['compound_queue']['status']=='blocked'
+        before=d
+        def model(name,messages,schema):
+            assert 'cancelled' in str(messages)
+            assert 'Praça conhecida' not in str(messages)
+            return '{"clarification":null,"steps":[{"attempt":"Peço a chave","category":"dialogue","requires_previous_success":false}]}',{}
+        monkeypatch.setattr(ollama,'generate',model)
+        query=dict(revision=d['revision'],model='qwen3:1.7b')
+        assert c.post(OP+'/compound/suggest-replan',headers=v,json=query).status_code==401
+        r=c.post(OP+'/compound/suggest-replan',headers=op,json=query);assert r.status_code==200,r.text
+        replacement=r.json()['draft']['steps']
+        assert c.get(OP,headers=op).json()==before
+        b=cmd(d,steps=replacement)
+        assert c.post(OP+'/compound/replan',headers=op,json=b|{'confirmed':False}).status_code==422
+        assert c.post(OP+'/compound/replan',headers=op,json=b|{'steps':replacement*4}).status_code==422
+        r=c.post(OP+'/compound/replan',headers=op,json=b);assert r.status_code==200,r.text
+        d=r.json()
+        assert d['compound_queue']['status']=='ready'
+        assert d['compound_queue']['steps'][0]==before['compound_queue']['steps'][0]
+        assert d['compound_queue']['steps'][1]['attempt']=='Peço a chave'
+        assert c.post(OP+'/compound/replan',headers=op,json=b).json()==d
+        assert stock(c,h,w,'merchant','map')==1
+    with client(s) as c:
+        d=c.get(OP,headers=op).json()
+        assert d['compound_queue']['steps'][0]['outcome']=='cancelled'
+        r=c.post(OP+'/compound/next',headers=op,json=cmd(d));assert r.status_code==200,r.text
+        assert r.json()['pending']['attempt']=='Peço a chave'
