@@ -33,7 +33,7 @@ def package():
         items=[dict(id='coin',name='Moedas'),dict(id='map',name='Mapa de treino')],
         stock=[dict(actor_id=aid,item_id='coin',quantity=10) for aid in players]+[dict(actor_id='merchant',item_id='map',quantity=8)],
         locations=[dict(id='square',name='Praça de ensaio',scene_id='bakery',layout=layout,positions={**{aid:'entry' for aid in players},'merchant':'shop','guardian':'hall'})],
-        quests=[dict(id='practice',title='Conheça a praça',description='Converse com o mercador e explore as áreas.',objectives=['Conversar com o mercador','Visitar a praça'])],
+        quests=[dict(id='practice',title='Conheça a praça',description='Converse com o mercador e explore as áreas.',private_notes='Missão fictícia de ensaio.',objectives=['Conversar com o mercador','Visitar a praça'])],
         documents=[dict(id='welcome',title='Bilhete de boas-vindas',category='letter',sections=['Este é um mundo fictício de ensaio. Explore livremente!'])],
         start_location='square',start_minute=600,
         configuration=dict(actors=players,context='Uma praça tranquila, com um mercador de mapas e um guardião de treino. Este mundo não faz parte da campanha.',scene='bakery',
@@ -56,8 +56,9 @@ def prepare(call,combat=False):
     call('POST',OP+'/table/start',command(),token)
     view=call('GET',OP+'/campaign',None,token)
     call('POST',OP+'/campaign/map',dict(token=view['exploration']['token'],target='projector',confirmed=True),token)
-    call('PUT',BASE+'/operator/handoff',dict(revision=0,title='Praça de ensaio',speaker='Narrador',line='Bem-vindos! Escolham uma ação e experimentem a mesa.',scene='bakery',targets=['tv'],confirmed=True),master)
-    call('POST',OP+'/publish',dict(revision=1,target='tv',confirmed=True),token)
+    revision=call('GET',OP,None,token)['revision']
+    call('PUT',BASE+'/operator/handoff',dict(revision=revision,title='Praça de ensaio',speaker='Narrador',line='Bem-vindos! Escolham uma ação e experimentem a mesa.',scene='bakery',targets=['tv'],confirmed=True),master)
+    call('POST',OP+'/publish',dict(revision=revision+1,target='tv',confirmed=True),token)
     if combat:
         call('POST',w+'/combat/start',command(revision=0,name='Treino',participants=[dict(actor_id=aid,initiative=5-i) for i,aid in enumerate(['hero','guardian','scout','mage','bard'])]),master)
     return session,token,wid

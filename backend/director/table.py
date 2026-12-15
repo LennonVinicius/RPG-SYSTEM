@@ -70,7 +70,8 @@ def table_view(conn,row,cfg):
     party=[]
     for aid in cfg.actors:
         s=sheet(conn,wid,aid)
-        party.append({'name':actor(conn,wid,aid).name,'xp':total_xp(conn,wid,aid),
+        inventory=[{'name':r.name,'quantity':r.quantity} for r in conn.execute(text('SELECT i.name,s.quantity FROM world_inventory s JOIN world_items i ON i.world_id=s.world_id AND i.id=s.item_id WHERE s.world_id=:w AND s.actor_id=:a AND s.quantity>0 ORDER BY i.name,i.id'),{'w':wid,'a':aid})]
+        party.append({'name':actor(conn,wid,aid).name,'xp':total_xp(conn,wid,aid),'inventory':inventory,
                       'sheet':{k:s[k] for k in ('hp','max_hp','hero_points','conditions')} if s else None})
     sessions=session_rows(conn,wid)
     active=next((dict(x) for x in sessions if x['ended_minute'] is None),None)
