@@ -11,6 +11,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from backend.director.live import AreaId, HEADERS, ROOT, Snapshot, PublicSnapshot, Target, local_only, master, reply
 from backend.world.sandbox import BASE, Identifier, actor, world
 from backend.maps.layout import Layout, DEFAULT
+from backend.maps.floor_art import approved_art
 
 router = APIRouter()
 PATH = BASE + '/{wid}/map'
@@ -141,6 +142,10 @@ def publish(request: Request, wid: str, body: PublishMap, location_id: Identifie
             view = {'markers': markers}
             if custom or body.visible_areas is not None:
                 view.update(areas=[a.model_dump() for a in layout.areas if a.id in revealed], edges=[list(e) for e in layout.edges if set(e) <= revealed])
+            if body.target == 'projector':
+                floor = approved_art(conn,wid,location_id,layout,revealed)
+                if floor:
+                    view['floor_art'] = floor
             payload = PublicSnapshot(**Snapshot(kind='map').model_dump(), map_view=view, content={'name': 'Mapa por áreas', 'npc': '', 'items': []})
             conn.execute(text('UPDATE director_displays SET snapshot=:s,revision=revision+1 WHERE session_id=:sid AND target=:t'), {'s': payload.model_dump_json(exclude_none=True), 'sid': sid, 't': body.target})
             return reply({'status': 'published', 'map_revision': revision})

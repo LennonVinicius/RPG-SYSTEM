@@ -13,11 +13,20 @@ window.startLive = ({app,catalog,kinds,draft,renderStage,esc}) => {
   const target=location.pathname.split("/")[2], key="bebox-viewer-"+target;
   let token=location.hash.slice(1)||sessionStorage.getItem(key);
   if(location.hash){sessionStorage.setItem(key,token);history.replaceState(null,"",location.pathname);}
-  let revision=-1, urls=[],latest=null;
+  let revision=-1, urls=[],latest=null,drawGeneration=0;
   const floor=target==='projector'?window.BeboxFloor.mount(app,()=>{revision=-1;if(latest)draw(latest).catch(()=>{clearArt();floor.blank();});}):null;
   function clearArt(){for(const u of urls)URL.revokeObjectURL(u);urls=[];}
   async function draw(v){
-   clearArt();latest=v;if(floor?.isFloor()){floor.draw(v.snapshot);return;}if(floor)floor.prepareCinema();app.innerHTML='<div class="screen"><div class="stage"></div></div>';
+   const generation=++drawGeneration;clearArt();latest=v;if(floor?.isFloor()){
+    floor.draw(v.snapshot);
+    const id=v.snapshot.map_view?.floor_art;
+    if(id&&['map','combat'].includes(v.snapshot.kind)){
+     const r=await fetch(base+'/display/'+target+'/art/'+id+'?revision='+v.revision,{headers:{Authorization:'Bearer '+token},cache:'no-store',signal:AbortSignal.timeout(5000)});
+     if(!r.ok)throw Object.assign(Error('Floor unavailable'),{status:r.status});
+     const blob=await r.blob();if(generation!==drawGeneration||!floor.isFloor())return;
+     const u=URL.createObjectURL(blob);urls.push(u);floor.draw(v.snapshot,u);
+    }return;
+   }if(floor)floor.prepareCinema();app.innerHTML='<div class="screen"><div class="stage"></div></div>';
    const stage=app.querySelector('.stage');
    if(!v.snapshot.art_view){stage.innerHTML=renderStage(v.snapshot);return;}
    const view=v.snapshot.art_view, frame=document.createElement('div');frame.style.cssText='position:relative;aspect-ratio:16/9;background:#111;overflow:hidden';
@@ -27,7 +36,7 @@ window.startLive = ({app,catalog,kinds,draft,renderStage,esc}) => {
   window.addEventListener('pagehide',clearArt);
   async function poll(){
    try{const v=await api("/display/"+target,token);if(v.revision!==revision){await draw(v);revision=v.revision;}}
-   catch(e){clearArt();latest=null;if(floor?.isFloor())floor.blank();else app.innerHTML='<div class="screen"><div class="blank">Tela desconectada · aguardando acesso</div></div>';revision=-1;if(e.status===401)return;}
+   catch(e){drawGeneration++;clearArt();latest=null;if(floor?.isFloor())floor.blank();else app.innerHTML='<div class="screen"><div class="blank">Tela desconectada · aguardando acesso</div></div>';revision=-1;if(e.status===401)return;}
    setTimeout(poll,1000);
   }
   if(token)poll();else if(floor?.isFloor())floor.blank();else app.textContent="Abra o link de pareamento fornecido pelo mestre.";

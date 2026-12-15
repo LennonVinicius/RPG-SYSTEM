@@ -17,3 +17,13 @@ test('only revealed connections; calibration is synthetic',()=>{
  assert.ok(!floor.svgMarkup(s,{}).includes('<line'));assert.ok(floor.svgMarkup(s,{},true).includes('200 unidades'));
  assert.ok(!floor.svgMarkup(s,{},true).includes('hidden'));
 });
+
+test('approved floor image shares map coordinates and rotation',()=>{
+ const s={kind:'map',map_view:{floor_art:'a'.repeat(32),areas:[{id:'a',name:'Praça',x:125,y:225}],edges:[],markers:[{name:'MARKER',area:'a'}]}};
+ const svg=floor.svgMarkup(s,{rotation:90,labels:false},false,'blob:local-map');
+ assert.ok(svg.includes('href="blob:local-map"'));assert.ok(svg.includes('width="800" height="450"'));
+ assert.ok(svg.includes('translate(450 0) rotate(90)'));assert.ok(!svg.includes('MARKER'));assert.ok(!svg.includes('Praça'));
+ assert.ok(!floor.svgMarkup(s,{},true,'blob:local-map').includes('blob:local-map'));
+ assert.ok(!floor.svgMarkup(s,{},false,'https://external.example/map.png').includes('<image'));
+ assert.ok(!floor.svgMarkup({...s,map_view:{...s.map_view,floor_art:null}},{},false,'blob:local-map').includes('<image'));
+});

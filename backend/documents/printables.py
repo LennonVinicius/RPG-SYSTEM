@@ -1,6 +1,8 @@
 """Printable, explicitly scoped materials generated from saved world state."""
 import html
 import json
+import base64
+import hashlib
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse
@@ -13,6 +15,7 @@ from backend.combat.tracker import sheet
 from backend.campaigns.rewards import total_xp
 from backend.maps.tracker import current
 from backend.maps.layout import AreaId
+from backend.maps.floor_art import approved_art
 
 router = APIRouter()
 PATH = BASE + '/{wid}/print'
@@ -29,7 +32,7 @@ def document(title, content, filename, landscape=False):
         '.muted{font-size:9pt;color:#444}svg{width:100%;height:auto;max-height:175mm}svg text{font-family:Arial,sans-serif;fill:#111} .page{break-after:page}</style></head><body>'
         '<p class="muted">BEBOX RPG · MATERIAL DE MESA</p><h1>'+esc(title)+'</h1>'+content+'</body></html>')
     return HTMLResponse(page,headers={**HEADERS,'X-Content-Type-Options':'nosniff',
-        'Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'",
+        'Content-Security-Policy':"default-src 'none'; img-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'",
         'Content-Disposition':'attachment; filename="'+filename+'"'})
 
 
@@ -112,6 +115,14 @@ def print_map(request:Request,wid:str,body:MapPrint,location_id:Identifier | Non
         selected={a.id:a for a in layout.areas if a.id in body.areas}
         if set(selected)!=set(body.areas):
             raise HTTPException(422,'Unknown area')
+        aid=approved_art(conn,wid,location_id,layout,set(selected))
+        if aid:
+            image=conn.execute(text('SELECT image,sha256 FROM art_assets WHERE id=:i'),{'i':aid}).one()
+            if hashlib.sha256(image.image).hexdigest()!=image.sha256:
+                raise HTTPException(409,'Map artwork integrity check failed')
+            data=base64.b64encode(image.image).decode('ascii')
+            content='<img alt="Mapa artístico revelado" style="width:100%;height:auto;max-height:160mm;object-fit:contain" src="data:image/png;base64,'+data+'"><p class="muted">Impressão ajustada ao papel A4; confira tamanho das bases antes de jogar.</p>'
+            return document('Mapa artístico',content,'bebox-mapa.html',True)
     # No markers, hidden areas, hidden edges, or internal identifiers.
     lines=[]
     for a,b in layout.edges:

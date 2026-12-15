@@ -46,6 +46,7 @@ class MapMarker(BaseModel):
 class PublicMap(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     markers: list[MapMarker] = Field(max_length=32)
+    floor_art: str | None = Field(default=None, pattern=r'^[0-9a-f]{32}$')
     areas: list[Area] | None = Field(default=None, max_length=16)
     edges: list[list[AreaId]] | None = Field(default=None, max_length=60)
 

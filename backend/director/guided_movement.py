@@ -10,6 +10,7 @@ from sqlalchemy import text
 from backend.director.live import PublicSnapshot
 from backend.maps.layout import AreaId
 from backend.maps.tracker import current, save
+from backend.maps.floor_art import approved_art
 from backend.combat.tracker import combat
 from backend.world.journey import active
 from backend.world.sandbox import Identifier, actor, append_event
@@ -54,6 +55,9 @@ def exploration_view(conn,wid,cfg,actors):
     view={'name':visit['name'],'areas':[a.model_dump() for a in layout.areas if a.id in revealed],
           'edges':[list(e) for e in layout.edges if set(e)<=revealed],
           'markers':[{'name':actor(conn,wid,aid).name,'area':positions[aid]} for aid in actors if positions.get(aid) in revealed]}
+    floor=approved_art(conn,wid,cfg.location_id,layout,revealed)
+    if floor:
+        view['floor_art']=floor
     view['token']=token([visit['id'],revision,view])
     return view
 
@@ -108,7 +112,10 @@ def publish_map(conn,row,cfg,actors,expected,target):
     view=exploration_view(conn,row['world_id'],cfg,actors)
     if view is None or view['token']!=expected:
         raise HTTPException(409,'Revealed map changed; refresh')
-    snapshot=PublicSnapshot(kind='map',map_view={k:view[k] for k in ('areas','edges','markers')},
+    projection={k:view[k] for k in ('areas','edges','markers')}
+    if target=='projector' and view.get('floor_art'):
+        projection['floor_art']=view['floor_art']
+    snapshot=PublicSnapshot(kind='map',map_view=projection,
                             content={'name':view['name'],'npc':'','items':[]})
     conn.execute(text('UPDATE director_displays SET snapshot=:s,revision=revision+1 WHERE session_id=:sid AND target=:t'),
                  {'s':snapshot.model_dump_json(exclude_none=True),'sid':row['session_id'],'t':target})

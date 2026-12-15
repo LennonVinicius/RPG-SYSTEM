@@ -204,6 +204,7 @@ def public_image(request: Request, target: Target, aid: Id, revision: int):
         if row is None:
             raise HTTPException(401, 'Invalid credentials')
         snapshot = PublicSnapshot.model_validate_json(row.snapshot)
-        if row.revision != revision or not snapshot.art_view or aid not in (snapshot.art_view.background, snapshot.art_view.portrait):
+        visible_art = (snapshot.art_view and aid in (snapshot.art_view.background, snapshot.art_view.portrait)) or (target == 'projector' and snapshot.kind in ('map','combat') and snapshot.map_view and snapshot.map_view.floor_art == aid)
+        if row.revision != revision or not visible_art:
             raise HTTPException(404, 'Artwork not currently published')
         return image_response(conn, aid)
