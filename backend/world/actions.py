@@ -10,6 +10,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from backend.director.live import HEADERS, ROOT, local_only, master, reply
 from backend.intelligence import ollama
+from backend.rules.dice import Roll, evaluate
 from backend.world.sandbox import BASE, Identifier, ResolvedAction, actor, world, checked_uuid, previous_event, append_event
 
 router = APIRouter()
@@ -47,6 +48,11 @@ class Resolution(ResolvedAction, Attempt):
     outcome: Literal['success', 'failure', 'partial', 'no_effect']
     private_result: Line
     observations: list[Observation] = Field(max_length=12)
+    roll: Roll | None = None
+
+
+class Preview(Attempt):
+    roll: Roll
 
 
 def player(conn, wid, aid):
@@ -90,6 +96,15 @@ def parse(request: Request, wid: str, body: Parse):
     return reply({'suggestion': suggestion.model_dump(), 'attempt': body.attempt, 'prompt_version': 'intent_parser/v001', 'metrics': metrics})
 
 
+@router.post(PATH + '/roll-preview')
+def preview_roll(request: Request, wid: str, body: Preview):
+    local_only(request)
+    with request.app.state.engine.connect() as conn:
+        master(conn, request)
+        player(conn, wid, body.actor_id)
+    return reply(evaluate(body.roll))
+
+
 @router.post(PATH + '/resolve')
 def resolve(request: Request, wid: str, body: Resolution):
     local_only(request)
@@ -98,6 +113,12 @@ def resolve(request: Request, wid: str, body: Resolution):
     if len(observers) != len(body.observations):
         raise HTTPException(422, 'Duplicate observers')
     proposed = {**body.model_dump(), 'kind': 'free_action', 'observations': sorted((o.model_dump() for o in body.observations), key=lambda o: o['actor_id'])}
+    # Preserve idempotency of requests recorded before the optional roll field.
+    if body.roll is None:
+        proposed.pop('roll', None)
+    calculated = evaluate(body.roll) if body.roll is not None else None
+    if calculated is not None and body.outcome != ('success' if calculated['success'] else 'failure'):
+        raise HTTPException(422, 'Outcome contradicts physical roll')
     try:
         with request.app.state.engine.begin() as conn:
             master(conn, request)
@@ -110,6 +131,8 @@ def resolve(request: Request, wid: str, body: Resolution):
             # Only the explicit per-actor observations reach NPC context. No structured
             # inventory/health changes here; use the corresponding validated commands.
             result = {'recorded': True, 'outcome': body.outcome}
+            if calculated is not None:
+                result['roll'] = calculated
             return reply(append_event(conn, wid, body.request_id, {'kind': 'free_action', 'request': proposed, 'result': result}, observers))
     except SQLAlchemyError:
         raise HTTPException(503, 'Database unavailable; retry with same request id') from None
