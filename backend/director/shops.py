@@ -6,7 +6,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
-from backend.director.live import ROOT, HEADERS, PublicSnapshot, reply
+from backend.director.live import ROOT, HEADERS, PublicSnapshot, reply, public_row
 from backend.director.guided_dialogue import contacts
 from backend.director.contextual_art import select
 from backend.world.journey import active
@@ -59,7 +59,9 @@ def view(conn,row,cfg):
     from backend.director.table import table_view
     visit,people,offers,token=scope(conn,row,cfg)
     wid=row['world_id']
-    return {'token':token,'revision':row['revision'],'location':visit['name'] if visit else None,'display_mode':cfg.display_mode,
+    target='tv' if cfg.display_mode=='tv_projector' else 'projector'
+    display=conn.execute(text('SELECT snapshot,revision FROM director_displays WHERE session_id=:s AND target=:t'),{'s':row['session_id'],'t':target}).one_or_none()
+    return {'preview':public_row(display) if display and cfg.display_mode!='printed_tablet' else None,'token':token,'revision':row['revision'],'location':visit['name'] if visit else None,'display_mode':cfg.display_mode,
             'routes':travel_options(conn,wid,cfg.routes,row['revision']),'map_token':(exploration_view(conn,wid,cfg.exploration,cfg.actors) or {}).get('token'),
             'contacts':[p|{'shop':any(o.npc_id==p['id'] for o in offers)} for p in people],
             'offers':[{'npc_id':o.npc_id,'item_id':o.item_id,'name':item_name(conn,wid,o.item_id),'buy_price':o.buy_price,'sell_price':o.sell_price} for o in offers],
@@ -166,3 +168,20 @@ def deal(request:Request,body:Deal):
             return reply(append_event(conn,wid,body.request_id,{'kind':'purchase','request':proposed,'result':result},{buyer:line,seller:line}))
     except SQLAlchemyError:
         raise HTTPException(503,'Trade not confirmed; retry same request') from None
+
+@router.get(PATH+'/preview-art/{aid}')
+def preview_art(request:Request,aid:str,revision:int):
+    from backend.director.guided import bound,config
+    from backend.cinema.art import image_response
+    with request.app.state.engine.connect() as conn:
+        row=bound(conn,request);cfg=config(row)
+        if cfg.display_mode=='printed_tablet':
+            raise HTTPException(404,'No display')
+        target='tv' if cfg.display_mode=='tv_projector' else 'projector'
+        display=conn.execute(text('SELECT snapshot,revision FROM director_displays WHERE session_id=:s AND target=:t'),{'s':row['session_id'],'t':target}).one_or_none()
+        if not display or display.revision!=revision:
+            raise HTTPException(404,'Display changed')
+        art=PublicSnapshot.model_validate_json(display.snapshot).art_view
+        if not art or aid not in (art.background,art.portrait):
+            raise HTTPException(404,'Art not published')
+        return image_response(conn,aid)

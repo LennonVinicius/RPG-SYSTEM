@@ -43,3 +43,16 @@ def test_dashboard_routes(tmp_path):
             assert c.get(path).status_code==200
         assert c.get('/live/assets/dashboard.js').status_code==200
         assert c.get('/live/assets/navigation.js').status_code==200
+
+
+def test_main_entry_no_longer_legacy_direction(tmp_path):
+    s=Settings(tmp_path/'entry.db');upgrade_database(s)
+    with client(s) as c:
+        for route in ('/','/master'):
+            r=c.get(route,follow_redirects=False)
+            assert r.headers['location']=='/studio'
+        assert 'id="sample"' in c.get('/studio').text
+        assert c.get('/studio/legacy-direction').status_code==200
+        h,_,_=setup(c)
+        assert c.get(BASE+'/sample-package').status_code==401
+        assert len(c.get(BASE+'/sample-package',headers=h).json()['configuration']['actors'])==4

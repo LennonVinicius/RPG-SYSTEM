@@ -136,10 +136,15 @@ def reply(content, status=200):
 
 @router.get("/", include_in_schema=False)
 def home():
-    return RedirectResponse("/master")
+    return RedirectResponse("/studio")
 
 
 @router.get("/master", include_in_schema=False)
+def master_home():
+    return RedirectResponse("/studio")
+
+
+@router.get("/studio/legacy-direction", include_in_schema=False)
 @router.get("/display/{target}", include_in_schema=False)
 def page(target: Target | None = None):
     return FileResponse(ROOT / "live.html", headers=HEADERS)

@@ -82,3 +82,11 @@ def overview(request: Request, wid: str):
                           'discovered_documents':discovered,'displays':displays})
     except SQLAlchemyError:
         raise HTTPException(503,'Database unavailable') from None
+
+@router.get('/api/v1/director/sample-package')
+def sample_package(request: Request):
+    local_only(request)
+    with request.app.state.engine.connect() as conn:
+        master(conn,request)
+    from scripts.preview import package
+    return reply(package())
