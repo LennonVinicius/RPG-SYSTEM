@@ -83,6 +83,18 @@ def hero_options(conn,wid,cfg,state):
             if targets:
                 ability=get_ability(conn,wid,aid,rule.ability_id)
                 options.append({'actor_id':aid,'use':'activate','ability_id':rule.ability_id,'name':ability.name,'amount':rule.amount,'targets':targets,'test':rule.test.model_dump() if rule.test else None})
+        for rule in cfg.combat_access.conditions:
+            if rule.actor_id!=aid:
+                continue
+            if rule.target=='enemy':
+                targets=[p['actor_id'] for p in state['order'] if p['actor_id'] in cfg.combat_access.npcs]
+            else:
+                targets=[t for t in cfg.actors if t in participants and (rule.target=='party' or t==aid)]
+            if targets:
+                ability=get_ability(conn,wid,aid,rule.ability_id)
+                options.append({'actor_id':aid,'use':'activate','ability_id':rule.ability_id,'name':ability.name,
+                                'condition':rule.condition,'duration':rule.duration,'turns':rule.turns,'targets':targets,
+                                'test':rule.test.model_dump() if rule.test else None})
     return options
 
 
@@ -198,8 +210,10 @@ def hero(request:Request,body:Hero):
     try:
         with request.app.state.engine.begin() as conn:
             row,cfg=access(conn,request,True);wid=row['world_id']
-            if not {body.actor_id,body.target_id}<=set(cfg.actors):
-                raise HTTPException(403,'Only authorized player characters')
+            if body.actor_id not in cfg.actors or body.target_id not in allowed(cfg):
+                raise HTTPException(403,'Participant not authorized')
+            if body.target_id not in cfg.actors and not any(r.actor_id==body.actor_id and r.ability_id==body.ability_id and r.target=='enemy' for r in cfg.combat_access.conditions):
+                raise HTTPException(403,'Target not authorized for this use')
             replay=previous_event(conn,wid,body.request_id,proposed)
             if replay is not None:
                 return reply(replay)
@@ -220,6 +234,8 @@ def hero(request:Request,body:Hero):
                 calculation=evaluate(body.roll)
             success=calculation is None or calculation['success']
             target=profile if body.actor_id==body.target_id else sheet(conn,wid,body.target_id)
+            if 'condition' in option:
+                return apply_condition(conn,row,cfg,current,body,proposed,option,profile,target,calculation,success)
             if target is None or target['hp']>=target['max_hp']:
                 raise HTTPException(409,'Target health changed')
             recovered=min(option['amount'],target['max_hp']-target['hp']) if success else 0
@@ -247,3 +263,33 @@ def hero(request:Request,body:Hero):
             return reply(recorded)
     except SQLAlchemyError:
         raise HTTPException(503,'Database unavailable; retry same request id') from None
+
+
+def apply_condition(conn,row,cfg,current,body,proposed,option,profile,target,calculation,success):
+    wid=row['world_id']
+    label=option['condition']
+    if target is None or any(c.strip().casefold()==label.strip().casefold() for c in target['conditions']) or len(target['conditions'])>=12:
+        raise HTTPException(409,'Condition unavailable for target')
+    values={k:v for k,v in profile.items() if k!='revision'}
+    values['hero_points']-=1
+    state={k:v for k,v in current.items() if k!='revision'}
+    if success:
+        if body.actor_id==body.target_id:
+            values['conditions'].append(label)
+        else:
+            t={k:v for k,v in target.items() if k!='revision'}
+            t['conditions'].append(label)
+            save_sheet(conn,wid,body.target_id,Sheet.model_validate(t),target['revision'])
+        state.setdefault('timed_conditions',[]).append({'actor_id':body.target_id,'condition':label,'remaining_turns':option['turns']})
+    mark_hero(state,body.actor_id,'activate')
+    save_sheet(conn,wid,body.actor_id,Sheet.model_validate(values),profile['revision'])
+    save_combat(conn,wid,state,body.revision)
+    name=actor(conn,wid,body.actor_id).name;other=actor(conn,wid,body.target_id).name
+    line=(f'{name} usou {option["name"]}. '+(f'{other} recebeu a condição {label}.' if success else 'O efeito falhou.'))[:500]
+    result={'revision':body.revision+1,'success':success,'hero_points':values['hero_points'],
+            'applied_condition':label if success else None,'line':line}
+    if calculation is not None:
+        result['roll']=calculation
+    recorded=append_event(conn,wid,body.request_id,{'kind':'combat','request':proposed,'result':result},{body.actor_id:line,body.target_id:line})
+    handoff(conn,row,cfg,line,'Resultado da proeza')
+    return recorded

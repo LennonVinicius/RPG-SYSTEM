@@ -1,6 +1,6 @@
 """Private combat disclosure policy. Only chosen NPC identities are revealed."""
 from typing import Literal
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import text
 from backend.inventory.equipment import Ability
 from fastapi import HTTPException
@@ -32,11 +32,29 @@ def get_ability(conn,wid,aid,ability_id):
     return Ability.model_validate_json(raw)
 
 
+class ConditionAbility(BaseModel):
+    model_config=ConfigDict(extra='forbid',strict=True)
+    actor_id:Identifier
+    ability_id:Identifier
+    condition:Label
+    target:Literal['self','party','enemy']='enemy'
+    duration:Literal['turns','combat_end']='turns'
+    turns:int|None=Field(default=1,ge=1,le=100)
+    test:HealingTest|None=None
+
+    @model_validator(mode='after')
+    def shape(self):
+        if (self.duration=='turns')!=(self.turns is not None):
+            raise ValueError('Specify turns only for turn-based duration')
+        return self
+
+
 class CombatAccess(BaseModel):
     model_config=ConfigDict(extra='forbid',strict=True)
     npcs:list[Identifier]=Field(default_factory=list,max_length=20)
     defeat_condition:Label
     healing:list[HealingAbility]=Field(default_factory=list,max_length=30)
+    conditions:list[ConditionAbility]=Field(default_factory=list,max_length=30)
 
 
 def validate_access(conn,wid,cfg,players=()):
@@ -48,9 +66,13 @@ def validate_access(conn,wid,cfg,players=()):
         if actor(conn,wid,aid).kind!='npc':
             raise HTTPException(422,'Select only revealed NPCs')
 
-    if len({(x.actor_id,x.ability_id) for x in cfg.healing})!=len(cfg.healing):
-        raise HTTPException(422,'Duplicate healing authorization')
-    for rule in cfg.healing:
+    rules=[*cfg.healing,*cfg.conditions]
+    if len({(x.actor_id,x.ability_id) for x in rules})!=len(rules):
+        raise HTTPException(422,'Duplicate ability authorization')
+    for rule in rules:
         if rule.actor_id not in players or actor(conn,wid,rule.actor_id).kind!='pc':
-            raise HTTPException(422,'Healing ability requires an authorized player')
+            raise HTTPException(422,'Ability requires an authorized player')
         get_ability(conn,wid,rule.actor_id,rule.ability_id)
+    for rule in cfg.conditions:
+        if rule.condition.strip().casefold() in {cfg.defeat_condition.strip().casefold(),'para baixo'}:
+            raise HTTPException(422,'A condition ability cannot assign defeat')
