@@ -4,7 +4,7 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError, model_validator
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
@@ -57,6 +57,14 @@ class Config(Strict):
     encounter_table:encounters.Table|None=None
     visual_rules:list[contextual_art.Visual]=Field(default_factory=list,max_length=80)
     shops:list[shop_catalog.Offer]=Field(default_factory=list,max_length=120)
+    seats:list[Identifier|None]=Field(default_factory=list,max_length=4)
+
+    @model_validator(mode='after')
+    def seat_layout(self):
+        assigned=[a for a in self.seats if a is not None]
+        if self.seats and (len(self.seats)!=4 or not assigned or len(set(assigned))!=len(assigned) or not set(assigned)<=set(self.actors)):
+            raise ValueError('Assign distinct authorized heroes to four seats, or disable HUD')
+        return self
 
 
 class Configure(Config):

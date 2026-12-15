@@ -12,12 +12,15 @@ def test_prepared_shop_buy_sell_and_display(tmp_path):
     with client(s) as c:
         h,v,w,op,lid=setup_contact(c)
         cfg=c.get(BASE+'/guided/'+w.rsplit('/',1)[1],headers=h).json()['configuration']
-        cfg.update(world_id=w.rsplit('/',1)[1],confirmed=True,shops=[dict(location_id=lid,npc_id='merchant',item_id='map',buy_price=5,sell_price=3)])
+        cfg.update(world_id=w.rsplit('/',1)[1],confirmed=True,seats=['hero',None,None,None],shops=[dict(location_id=lid,npc_id='merchant',item_id='map',buy_price=5,sell_price=3)])
         assert c.put(BASE+'/guided',headers=h,json=cfg).status_code==200
         d=c.get(PATH,headers=op).json()
         assert d['contacts']==[dict(id='merchant',name='Mercador',shop=True)]
         assert c.post(PATH+'/show',headers=op,json=dict(token=d['token'],npc_id='merchant',kind='shop',confirmed=True)).status_code==200
-        assert c.get(BASE+'/display/tv',headers=v).json()['snapshot']['kind']=='shop'
+        display=c.get(BASE+'/display/tv',headers=v).json()
+        assert display['snapshot']['kind']=='shop'
+        assert display['party_view'][0]['name']=='Viajante'
+        assert 'coins' not in display['party_view'][0]
         body=dict(token=d['token'],actor_id='hero',npc_id='merchant',item_id='map',direction='buy',quantity=1,unit_price=5,request_id=str(uuid4()),confirmed=True)
         assert c.post(PATH+'/deal',headers=op,json=body|{'unit_price':1}).status_code==409
         assert c.post(PATH+'/deal',headers=op,json=body).status_code==200

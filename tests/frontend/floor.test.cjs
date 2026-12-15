@@ -27,3 +27,5 @@ test('approved floor image shares map coordinates and rotation',()=>{
  assert.ok(!floor.svgMarkup(s,{},false,'https://external.example/map.png').includes('<image'));
  assert.ok(!floor.svgMarkup({...s,map_view:{...s.map_view,floor_art:null}},{},false,'blob:local-map').includes('<image'));
 });
+
+test('opt-in seat HUD uses explicit seat coordinates and escapes inventory names',()=>{const s={kind:'map',map_view:{areas:[],edges:[],markers:[]},party_view:[{seat:2,name:'Herói <x>',hp:4,max_hp:5,hero_points:3,coins:12,conditions:['Preso'],inventory:[{name:'Mapa <x>',quantity:1}]}]};const svg=floor.svgMarkup(s,{});assert.ok(svg.includes('rotate(180 100 37)'));assert.ok(svg.includes('12 moedas'));assert.ok(svg.includes('Mapa &lt;x&gt;'));assert.ok(!floor.svgMarkup(s,{},true).includes('Herói'));assert.ok(!floor.svgMarkup({...s,kind:'blank'},{}).includes('Herói'));});

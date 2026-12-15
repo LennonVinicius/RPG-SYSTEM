@@ -202,10 +202,15 @@ def publish(request: Request, body: Publish):
 def viewer_state(request: Request, target: Target):
     try:
         with request.app.state.engine.connect() as conn:
-            row = conn.execute(text("SELECT revision, snapshot FROM director_displays WHERE viewer_hash=:hash AND target=:target"), {"hash": token_hash(request), "target": target}).one_or_none()
+            row = conn.execute(text("SELECT session_id, revision, snapshot FROM director_displays WHERE viewer_hash=:hash AND target=:target"), {"hash": token_hash(request), "target": target}).one_or_none()
             if row is None:
                 raise HTTPException(401, "Invalid credentials")
-            return reply(public_row(row))
+            data=public_row(row)
+            from backend.director.party_display import party_view
+            heroes=party_view(conn,row.session_id,target,data['snapshot'])
+            if heroes:
+                data['party_view']=heroes
+            return reply(data)
     except SQLAlchemyError:
         raise HTTPException(503, "Database unavailable") from None
 

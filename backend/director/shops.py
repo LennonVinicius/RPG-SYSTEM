@@ -13,6 +13,8 @@ from backend.world.journey import active
 from backend.world.sandbox import Identifier, ResolvedAction, actor, item_name, qty, move_stock, MAX_QUANTITY, checked_uuid, previous_event, append_event
 from backend.combat.tracker import combat
 from backend.cinema.library import get as scene
+from backend.director.travel import travel_options
+from backend.director.guided_movement import exploration_view
 
 router=APIRouter()
 PATH='/api/v1/operator/desk'
@@ -57,7 +59,8 @@ def view(conn,row,cfg):
     from backend.director.table import table_view
     visit,people,offers,token=scope(conn,row,cfg)
     wid=row['world_id']
-    return {'token':token,'location':visit['name'] if visit else None,'display_mode':cfg.display_mode,
+    return {'token':token,'revision':row['revision'],'location':visit['name'] if visit else None,'display_mode':cfg.display_mode,
+            'routes':travel_options(conn,wid,cfg.routes,row['revision']),'map_token':(exploration_view(conn,wid,cfg.exploration,cfg.actors) or {}).get('token'),
             'contacts':[p|{'shop':any(o.npc_id==p['id'] for o in offers)} for p in people],
             'offers':[{'npc_id':o.npc_id,'item_id':o.item_id,'name':item_name(conn,wid,o.item_id),'buy_price':o.buy_price,'sell_price':o.sell_price} for o in offers],
             'actors':[{'id':a,'name':actor(conn,wid,a).name,'coins':qty(conn,wid,a,'coin')} for a in cfg.actors],
@@ -137,7 +140,7 @@ def deal(request:Request,body:Deal):
             replay=previous_event(conn,wid,body.request_id,proposed)
             if replay is not None:
                 return reply(replay)
-            _,_,offers=guard(conn,row,cfg,body.token)
+            visit,people,offers=guard(conn,row,cfg,body.token)
             offer=next((o for o in offers if o.npc_id==body.npc_id and o.item_id==body.item_id),None)
             price=(offer.buy_price if body.direction=='buy' else offer.sell_price) if offer else None
             total=body.unit_price*body.quantity
@@ -151,6 +154,15 @@ def deal(request:Request,body:Deal):
             name=item_name(conn,wid,body.item_id)
             line=f"{actor(conn,wid,buyer).name} comprou {body.quantity} × {name} de {actor(conn,wid,seller).name} por {total} moedas."
             result={'success':True,'total':total,'item':name,'quantity':body.quantity,'direction':body.direction,'coins':qty(conn,wid,body.actor_id,'coin')}
+            # Keep a currently displayed shop's public product list up to date.
+            target='tv' if cfg.display_mode=='tv_projector' else 'projector'
+            current=conn.execute(text('SELECT snapshot FROM director_displays WHERE session_id=:s AND target=:t'),{'s':row['session_id'],'t':target}).scalar_one_or_none()
+            if current and cfg.display_mode!='printed_tablet':
+                snapshot=PublicSnapshot.model_validate_json(current)
+                if snapshot.kind=='shop' and snapshot.content and snapshot.content.name==visit['name'] and snapshot.content.npc==actor(conn,wid,body.npc_id).name:
+                    visible=[f"{item_name(conn,wid,o.item_id)} · {o.buy_price} moedas" for o in offers if o.npc_id==body.npc_id and o.buy_price is not None and qty(conn,wid,o.npc_id,o.item_id)>0][:20]
+                    snapshot.content.items=visible
+                    conn.execute(text('UPDATE director_displays SET snapshot=:s,revision=revision+1 WHERE session_id=:sid AND target=:t'),{'s':snapshot.model_dump_json(exclude_none=True),'sid':row['session_id'],'t':target})
             return reply(append_event(conn,wid,body.request_id,{'kind':'purchase','request':proposed,'result':result},{buyer:line,seller:line}))
     except SQLAlchemyError:
         raise HTTPException(503,'Trade not confirmed; retry same request') from None
