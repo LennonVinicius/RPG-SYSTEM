@@ -15,11 +15,12 @@ from backend.cinema.library import get as get_scene
 from backend.director.live import ROOT, HEADERS, Target, Snapshot, local_only, master, reply
 from backend.intelligence import ollama
 from backend.memory.retrieval import retrieve
+from backend.memory.social import SocialChange, relationship, mood_state, validate_pair, apply_change
 from backend.laboratory.actor import NPCReply, check_reply
 from backend.world.sandbox import BASE, Identifier, ResolvedAction, actor, world, checked_uuid, previous_event, append_event
 
 router = APIRouter()
-PROMPT = Path(__file__).resolve().parents[1] / 'intelligence/prompts/npc_actor/v003.txt'
+PROMPT = Path(__file__).resolve().parents[1] / 'intelligence/prompts/npc_actor/v004.txt'
 PATH = BASE + '/{wid}/actors/{aid}'
 
 
@@ -78,10 +79,14 @@ def context(conn, wid, aid, body):
             'observacoes_recentes': observed, 'lembrancas_relevantes': recalled, 'expressoes': profile['expressions'],
             'interlocutor': speaker.name, 'fala_jogador': body.player_line}
     data['perfil']['name'] = a.name
+    social = relationship(conn,wid,aid,speaker.id)
+    emotion = mood_state(conn,wid,aid)
+    data['relacao_com_interlocutor'] = {k:v for k,v in social.items() if k != 'revision'}
+    data['estado_emocional'] = {k:v for k,v in emotion.items() if k != 'revision'}
     messages = [{'role': 'system', 'content': PROMPT.read_text(encoding='utf-8').strip()},
                 {'role': 'user', 'content': json.dumps(data, ensure_ascii=False)}]
-    token = hashlib.sha256(json.dumps([wid, aid, speaker.id, template, profile['revision'], messages], ensure_ascii=False).encode()).hexdigest()
-    return {'prompt_version': 'npc_actor/v003', 'context_token': token, 'messages': messages}, {**profile, 'id': aid}
+    token = hashlib.sha256(json.dumps([wid, aid, speaker.id, template, profile['revision'], social['revision'], emotion['revision'], messages], ensure_ascii=False).encode()).hexdigest()
+    return {'prompt_version': 'npc_actor/v004', 'context_token': token, 'messages': messages}, {**profile, 'id': aid}
 
 
 @router.get('/studio/world-dialogue', include_in_schema=False)
@@ -177,3 +182,25 @@ def confirm(request: Request, wid: str, aid: str, body: Confirm):
             return reply(append_event(conn, wid, body.request_id, {'kind': 'dialogue', 'request': proposed, 'result': result}, {aid: description, speaker.id: description}))
     except SQLAlchemyError:
         raise HTTPException(503, 'Database unavailable; retry with same request id') from None
+
+
+@router.get(PATH + '/social/{subject}')
+def social_state(request: Request, wid: str, aid: str, subject: str):
+    local_only(request)
+    with request.app.state.engine.connect() as conn:
+        master(conn, request)
+        npc(conn,wid,aid)
+        validate_pair(conn,wid,aid,subject)
+        return reply({'relationship':relationship(conn,wid,aid,subject),'mood':mood_state(conn,wid,aid)})
+
+
+@router.post(PATH + '/social')
+def social_change(request: Request, wid: str, aid: str, body: SocialChange):
+    local_only(request)
+    try:
+        with request.app.state.engine.begin() as conn:
+            master(conn,request)
+            npc(conn,wid,aid)
+            return reply(apply_change(conn,wid,aid,body))
+    except SQLAlchemyError:
+        raise HTTPException(503,'Database unavailable; retry with same request id') from None
