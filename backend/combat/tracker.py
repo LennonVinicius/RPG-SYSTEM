@@ -11,6 +11,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from backend.director.live import ROOT, HEADERS, local_only, master, reply
 from backend.rules.dice import Roll
+from backend.rules.group import InitialReroll, validate_reroll
 from backend.rules.attack import evaluate_attack
 from backend.world.sandbox import BASE, Identifier, Short, ResolvedAction, actor, world, checked_uuid, previous_event, append_event
 
@@ -264,6 +265,8 @@ class AttackInput(BaseModel):
     extra_damage: int = Field(default=0, ge=0, le=200)
     attack_base_pool: int | None = Field(default=None, ge=1, le=98)
     reaction_base_pool: int | None = Field(default=None, ge=1, le=98)
+    attack_reroll: InitialReroll | None = None
+    reaction_reroll: InitialReroll | None = None
 
     @model_validator(mode='after')
     def distinct(self):
@@ -275,6 +278,12 @@ class AttackInput(BaseModel):
             raise ValueError('Hero bonus requires exactly two additional initial dice')
         if self.reaction_base_pool is not None and (self.reaction is None or self.reaction.pool != self.reaction_base_pool + 2):
             raise ValueError('Hero reaction bonus requires exactly two additional initial dice')
+        if self.attack_reroll is not None:
+            validate_reroll(self.attack, self.attack_reroll)
+        if self.reaction_reroll is not None:
+            if self.reaction is None:
+                raise ValueError('Reaction reroll requires reaction')
+            validate_reroll(self.reaction, self.reaction_reroll)
         return self
 
 
@@ -294,6 +303,13 @@ def attack_plan(conn, wid, body):
         check_hero(conn, wid, current, body.attacker_id, 'add_dice')
     if body.reaction_base_pool is not None:
         check_hero(conn, wid, current, body.target_id, 'add_dice')
+    if body.attack_reroll is not None:
+        check_hero(conn, wid, current, body.attacker_id, 'reroll')
+    if body.reaction_reroll is not None:
+        check_hero(conn, wid, current, body.target_id, 'reroll')
+    for aid, bonus, reroll in ((body.attacker_id, body.attack_base_pool, body.attack_reroll), (body.target_id, body.reaction_base_pool, body.reaction_reroll)):
+        if bonus is not None and reroll is not None and sheet(conn, wid, aid)['hero_points'] < 2:
+            raise HTTPException(409, 'Two Hero points required for bonus and reroll')
     result = evaluate_attack(body.attack, body.reaction)
     if body.extra_damage > result['remaining_magnificent'] or (not result['success'] and body.extra_damage):
         raise HTTPException(422, 'Extra damage exceeds available magnificent successes')
@@ -319,7 +335,7 @@ def apply_attack(request: Request, wid: str, body: Attack):
     checked_uuid(body.request_id)
     proposed = {'operation': 'basic_attack', **body.model_dump()}
     # Preserve replay of attacks recorded before Hero point integration.
-    for key in ('attack_base_pool', 'reaction_base_pool'):
+    for key in ('attack_base_pool', 'reaction_base_pool', 'attack_reroll', 'reaction_reroll'):
         if proposed[key] is None:
             proposed.pop(key)
     try:
@@ -332,17 +348,20 @@ def apply_attack(request: Request, wid: str, body: Attack):
             if result['defeat_required'] != (body.defeat_condition is not None):
                 raise HTTPException(422, 'Confirm a defeat condition only when damage exceeds remaining health')
             state = {k: v for k, v in current.items() if k != 'revision'}
-            if body.attack_base_pool is not None:
+            if body.attack_base_pool is not None or body.attack_reroll is not None:
                 attacker = sheet(conn, wid, body.attacker_id)
                 values = {k: v for k, v in attacker.items() if k != 'revision'}
-                values['hero_points'] -= 1
+                for use, value in (('add_dice', body.attack_base_pool), ('reroll', body.attack_reroll)):
+                    if value is not None:
+                        values['hero_points'] -= 1
+                        mark_hero(state, body.attacker_id, use)
                 save_sheet(conn, wid, body.attacker_id, Sheet.model_validate(values), attacker['revision'])
-                mark_hero(state, body.attacker_id, 'add_dice')
-            if result['damage'] or body.reaction_base_pool is not None:
+            if result['damage'] or body.reaction_base_pool is not None or body.reaction_reroll is not None:
                 values = {k: v for k, v in target.items() if k != 'revision'}
-                if body.reaction_base_pool is not None:
-                    values['hero_points'] -= 1
-                    mark_hero(state, body.target_id, 'add_dice')
+                for use, value in (('add_dice', body.reaction_base_pool), ('reroll', body.reaction_reroll)):
+                    if value is not None:
+                        values['hero_points'] -= 1
+                        mark_hero(state, body.target_id, use)
                 values['hp'] = result['hp_after']
                 if body.defeat_condition and body.defeat_condition not in values['conditions']:
                     if len(values['conditions']) >= 12:
