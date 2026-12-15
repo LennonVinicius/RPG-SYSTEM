@@ -54,10 +54,13 @@ def npc_context(conn,wid,items,p):
 SILENCE='(Permanece em silêncio.)'
 
 
-def npc_suggestion(model,data,profile,p):
+def npc_suggestion(model,data,profile,p,expressions=()):
     raw,_=ollama.generate(model,data['messages'],NPCReply.model_json_schema())
     draft=check_reply(raw,profile)
-    return {'speaker':p['contact']['name'],'narration':draft.fala.strip() if draft.modo=='fala' else SILENCE}
+    result={'speaker':p['contact']['name'],'narration':draft.fala.strip() if draft.modo=='fala' else SILENCE}
+    if draft.expressao in expressions:
+        result['expression']=draft.expressao
+    return result
 
 
 def heard_dialogue(p,line):

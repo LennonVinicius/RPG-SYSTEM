@@ -1,9 +1,10 @@
 """Explicitly authorized world-scoped art for the current visit and speaker."""
 from typing import Annotated
 from fastapi import HTTPException
-from pydantic import BaseModel,ConfigDict,StringConstraints,model_validator
+from pydantic import BaseModel,ConfigDict,Field,StringConstraints,model_validator
 from sqlalchemy import text
 from backend.cinema.art import get
+from backend.characters.studio import get as character
 from backend.events.story import statuses
 from backend.world.journey import active
 from backend.world.dialogue import binding
@@ -18,10 +19,11 @@ class Visual(BaseModel):
     npc_id:Identifier|None=None
     background:ArtId
     portrait:ArtId|None=None
+    expressions:dict[Annotated[str,StringConstraints(strip_whitespace=True,min_length=1,max_length=100)],ArtId]=Field(default_factory=dict,max_length=8)
 
     @model_validator(mode='after')
     def shape(self):
-        if self.portrait is not None and self.npc_id is None:
+        if (self.portrait is not None or self.expressions) and self.npc_id is None:
             raise ValueError('Portrait needs an explicit NPC')
         return self
 
@@ -29,11 +31,19 @@ def assets_match(conn,wid,rule,scene_id):
     bg=get(conn,rule.background)
     if bg['scene_id']!=scene_id or not bg['sha256']:
         return False
-    if rule.portrait:
-        portrait=get(conn,rule.portrait)
+    if rule.portrait or rule.expressions:
         template=binding(conn,wid,rule.npc_id)
-        if not template or portrait['character_id']!=template or not portrait['sha256']:
+        if not template:
             return False
+        if rule.portrait:
+            portrait=get(conn,rule.portrait)
+            if portrait['character_id']!=template or not portrait['sha256']:
+                return False
+        profile=character(conn,template)
+        for expression,aid in rule.expressions.items():
+            portrait=get(conn,aid)
+            if expression not in profile['expressions'] or portrait['character_id']!=template or portrait['expression']!=expression or not portrait['sha256']:
+                return False
     return True
 
 def validate(conn,wid,rules):
@@ -55,7 +65,7 @@ def validate(conn,wid,rules):
                 raise HTTPException(422,'Artwork not found') from None
             raise
 
-def select(conn,wid,rules,npc_id=None):
+def selected_rule(conn,wid,rules,npc_id=None):
     if not rules:
         return None
     visit=active(conn,wid)
@@ -74,8 +84,18 @@ def select(conn,wid,rules,npc_id=None):
     for _,rule in sorted(candidates,key=lambda x:x[0],reverse=True):
         try:
             if assets_match(conn,wid,rule,visit['scene_id']):
-                return {'background':rule.background,'portrait':rule.portrait}
+                return rule
         except HTTPException as e:
             if e.status_code!=404:
                 raise
     return None
+
+def select(conn,wid,rules,npc_id=None,expression=None):
+    rule=selected_rule(conn,wid,rules,npc_id)
+    if rule is None:
+        return None
+    return {'background':rule.background,'portrait':rule.expressions.get(expression,rule.portrait)}
+
+def expressions(conn,wid,rules,npc_id):
+    rule=selected_rule(conn,wid,rules,npc_id)
+    return set(rule.expressions) if rule else set()
