@@ -25,7 +25,7 @@ Nenhum modelo ou regra está homologado. Revisar referências open source e lice
 O checklist resumido acima não substitui os critérios detalhados do plano diretor. Publicação de documentação não equivale a aprovação ou entrega funcional.
 
 ## Estado verificável da branch de desenvolvimento
-Base: b7a91b9; CI 49436718538 aprovada em Linux e Windows no workflow Python foundation. Não implica homologação de mesa. PR #1 permanece em rascunho. Fases do plano diretor ainda não integralmente homologadas.
+Base verificada: e58d612; CI 49455534609 aprovada em Linux e Windows no workflow Python foundation. Não implica homologação de mesa. PR #1 permanece em rascunho. Fases do plano diretor ainda não integralmente homologadas.
 
 | Fase | Núcleo disponível | Restante principal |
 |---|---|---|
@@ -34,9 +34,9 @@ Base: b7a91b9; CI 49436718538 aprovada em Linux e Windows no workflow Python fou
 | F04–F05 | Cenas, artes, áudio, inventário, locais, visitas e relógio | Mapas/estoques por local, pacotes, undo, export/import |
 | F06 | Adaptadores Ollama, Piper, Faster Whisper e laboratório | Benchmark físico, instalação e fallback completo |
 | F07–F08 | Perfis, fichas, proezas, equipamentos, ações livres manuais | Manual oficial, rolagens e regras aplicadas |
-| F09–F11 | Percepções individuais, contexto NPC, voz e falas preparadas | Memória longa, integração e áudio real |
+| F09–F11 | Percepções, memória contextual, emoções, relações, necessidades, rumores e falas preparadas | Benchmark de IA e áudio real, teste visual |
 | F12–F13 | Mapas por áreas, combate, comércio e composição | Calibração, impressão, integração de turnos, arte e áudio |
-| F14–F15 | Relógio, agendas, visitas, eventos, missões, sessões e XP | Autonomia, efeitos, Bíblia privada, operador, export/import |
+| F14–F15 | Relógio, agendas, viagens, eventos temporais, objetivos percebidos, iniciativas contextuais e encontros de chegada | Integração completa, editores, efeitos, Bíblia privada e homologação |
 | F16 | Documentos reveláveis e impressão HTML A4 | Fichas, mapas, cartas, escala e PDF |
 | F17–F18 | Dados sintéticos e testes automatizados | Conteúdo privado, quatro fichas aprovadas e homologação física completa |
 

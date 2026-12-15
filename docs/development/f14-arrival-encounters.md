@@ -1,2 +1,5 @@
 # F14 — Encontros espontâneos na chegada
 Tabela privada opcional no jogo guiado, chance percentual e peso relativo; entradas filtradas por destino, fase do dia, pré-requisito disparado e uso anterior. Sorteio no máximo uma vez por viagem confirmada, dentro da mesma transação, sem reroll em replay. Cada entrada ocorre uma vez por mundo. Somente fala/narração aprovada da visita atual aparece no operador; tabela, IDs e alternativas não aparecem. Percepção apenas dos PCs autorizados; não inicia combate, não aplica efeitos, não interrompe viagem, não muda mapas/TV. Editor avançado JSON, sem encontros no meio do percurso, descanso ou exploração estacionária. Teste integrado de privacidade, filtros, replay e reinício. CI pendente.
+
+## Editor de chegada
+Formulário privado para chance, local, fala, peso, fase e pré-requisito; lista com remoção e JSON avançado sincronizado. Desativação ajusta chance para zero e preserva entradas. Corrige também IDs de rotas simples para 32 caracteres hexadecimais exigidos pelo backend. Teste estático de integração dos controles; teste visual e fluxo real ainda pendentes.
