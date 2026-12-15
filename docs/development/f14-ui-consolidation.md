@@ -1,0 +1,2 @@
+# Consolidação dos editores privados
+CI anterior 49457111421 success. Teste comportamental Node com DOM mínimo e API simulada: contato e deduplicação, objetivo contextual, rota com ID válido, encontro desativado preservando entradas, compra, cura e payload combinado; falha de carregamento bloqueia gravação. Corrige bloqueio de mundo não carregado, índices obsoletos em remoção e restauração de condição de derrota inválida. Teste executado no workflow Linux/Windows; não substitui navegador real, integração HTTP completa ou homologação física. Nenhum conteúdo real da campanha.
