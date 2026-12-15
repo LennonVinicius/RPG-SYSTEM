@@ -24,6 +24,7 @@ from backend.events.automatic import trigger
 from backend.combat.tracker import sheet
 from backend.director.travel import Route, validate_routes, travel_options, current_location, Travel, travel_core
 from backend.world.sandbox import previous_event
+from backend.director import initiatives
 
 router=APIRouter()
 ADMIN='/api/v1/director/guided'
@@ -47,6 +48,7 @@ class Config(Strict):
     contacts:list[Contact]=Field(default_factory=list,max_length=40)
     master_mode:Literal['manual','local']='manual'
     routes:list[Route]=Field(default_factory=list,max_length=80)
+    npc_initiatives:bool=False
 
 
 class Configure(Config):
@@ -156,6 +158,7 @@ def public(conn,row):
             'location':current_location(conn,row['world_id']),
             'routes':travel_options(conn,row['world_id'],cfg.routes,row['revision']) if not pending(row) else [],
             'contacts':contacts(conn,row['world_id'],cfg.contacts),
+            'initiatives':initiatives.options(conn,row['world_id'],cfg,row['revision']) if not pending(row) else [],
             'exploration':exploration_view(conn,row['world_id'],cfg.exploration,cfg.actors),
             'pending':pending(row),'history':history(conn,row['world_id'])}
 
@@ -543,3 +546,26 @@ def advance_ai(request:Request,body:Generate):
         return run_generation(request,body,automatic=True)
     except SQLAlchemyError:
         raise HTTPException(503,'Database unavailable; refresh before continuing') from None
+
+
+@router.post(OP+'/initiative')
+def accept_initiative(request:Request,body:initiatives.Initiative):
+    checked_uuid(body.request_id)
+    proposed={'kind':'npc_initiative',**body.model_dump()}
+    try:
+        with request.app.state.engine.begin() as conn:
+            row=bound(conn,request);wid=row['world_id'];cfg=config(row)
+            if previous_event(conn,wid,body.request_id,proposed) is not None:
+                return reply(public(conn,row))
+            if pending(row) or row['revision']!=body.revision:
+                raise HTTPException(409,'Finish current action or refresh')
+            contact,option,action,st=initiatives.resolve(conn,row,cfg,body)
+            result={'npc_id':contact['id'],'need_revision':st['revision'],'action':action,
+                    'speaker':option['speaker'],'line':option['line']}
+            # Only the explicitly addressed group and the speaker hear the statement.
+            observation=option['speaker']+' disse: «'+option['line']+'»'
+            append_event(conn,wid,body.request_id,{'kind':'npc_initiative','request':proposed,'result':result},
+                         {aid:observation for aid in [*cfg.actors,contact['id']]})
+            return reply(save(conn,row,None))
+    except SQLAlchemyError:
+        raise HTTPException(503,'Initiative not confirmed; retry same request') from None
