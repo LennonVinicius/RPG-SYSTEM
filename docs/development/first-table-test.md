@@ -25,11 +25,11 @@ Abra http://127.0.0.1:8000/master no navegador. Após criar o pareamento, abra /
 - Encerrar sessão, reiniciar servidor e conferir fichas, relógio, missões e inventário. Fazer backup do banco de teste para um arquivo novo.
  
 ## Configurações físicas a conferir separadamente
-1. Notebook + TV + projetor: usar janelas de exibição em monitores estendidos.
-2. Mapas impressos + tablet: mapas físicos; painel restrito via LAN confiável em caráter experimental. Tablet controlador completo e impressão de mapas ainda pendentes.
-3. Notebook + projetor sem TV: operar apenas saída projector.
+1. Notebook + TV + projetor: selecionar perfil `tv_projector`, usar monitores estendidos (não duplicados), TV para cena e narração; projetor apontado para a mesa como chão. Abrir F2, escolher rotação e margem, exibir padrão, medir referência de 200 unidades e ajustar o equipamento; entrar em tela cheia e fechar painel. Publicar mapa no projetor e narração na TV; verificar que a narração não altera o chão. Conferir encaixe e espaço para bases físicas, legibilidade e ausência de miniaturas digitais.
+2. Mapas impressos + tablet: selecionar `printed_tablet`. Imprimir mapa revelado em A4, usar miniaturas e painel restrito no tablet via LAN confiável experimental. Verificar que o jogo guiado não exige saída de TV/projetor. Tablet controlador completo e escala métrica ainda pendentes.
+3. Notebook + projetor sem TV: selecionar `projector_only`, manter chão e ler narração no controlador. Quando desejado, alternar temporariamente para cinema pelo F2, publicar cena e depois restaurar chão e republicar mapa. Verificar que nenhuma TV é necessária.
  
 A execução padrão é loopback, sem acesso LAN. Para ensaio LAN confiável, seguir docs/development/f03-displays.md; não expor à internet. Testar operador em perfil/dispositivo separado, sem acesso ao computador do mestre. IA e voz são opcionais e devem ser homologadas separadamente. O modo local sem IA não gera falas automaticamente: mestre externo ou humano fornece a narrativa. Não considerar estas etapas aprovadas até executar e registrar resultados.
  
 ## Evidência por cenário
-Registrar data, commit, configuração física, versão do Python, navegador, PASS/FAIL/BLOQUEADO, passos de reprodução, erro, consumo de RAM e observações. Não inserir nomes, segredos, tokens nem gravações reais no Git público. A próxima etapa após a rodada curta é corrigir os bloqueadores e preparar o ensaio integral de cinco horas.
+Registrar data, commit, configuração física, versão do Python, navegador, PASS/FAIL/BLOQUEADO, passos de reprodução, erro, consumo de RAM e observações. Não inserir nomes, segredos, tokens nem gravações reais no Git público. Registrar também dimensões físicas úteis da mesa, resolução do projetor, comprimento medido da referência, margem, rotação e espaço das miniaturas. A próxima etapa após a rodada curta é corrigir os bloqueadores e preparar o ensaio integral de cinco horas.

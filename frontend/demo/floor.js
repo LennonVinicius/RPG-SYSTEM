@@ -21,13 +21,13 @@
   return '<svg id="floor-canvas" xmlns="http://www.w3.org/2000/svg" viewBox="'+g.viewBox+'" preserveAspectRatio="xMidYMid meet" aria-label="'+(calibrating?'Calibração do chão':'Mapa de chão')+'"><g transform="'+g.transform+'">'+content+'</g></svg>';
  }
  function mount(app,onMode){
-  let s=defaults;try{s=normalize(JSON.parse(localStorage.getItem(KEY)));}catch{}
+  let s=defaults;try{s=normalize({...JSON.parse(localStorage.getItem(KEY)),mode:'floor'});}catch{}
   let snapshot=null,calibrating=false;
   const panel=document.createElement('section');panel.id='floor-settings';panel.hidden=true;panel.setAttribute('aria-label','Configuração do projetor');
   panel.innerHTML='<h2>Projetor · chão</h2><p>F2 abre ou fecha este painel. O modo chão mostra apenas mapas públicos; miniaturas são físicas.</p><label>Modo<select id="floor-mode-select"><option value="floor">Chão da mesa</option><option value="cinema">Cinema temporário (sem TV)</option></select></label><label>Rotação<select id="floor-rotation"><option value="0">0°</option><option value="90">90°</option><option value="180">180°</option><option value="270">270°</option></select></label><label>Margem de segurança (%)<input id="floor-margin" type="number" min="0" max="15" step="1"></label><label><span><input id="floor-labels" type="checkbox"> Nomes das áreas</span></label><div class="buttons"><button id="floor-calibrate">Exibir referência</button><button id="floor-fullscreen">Tela cheia</button></div><p>Na referência, meça fisicamente a linha de 200 unidades com uma régua. Ajuste a posição e o zoom óptico do projetor e a margem até caber na mesa. O desenho de áreas é esquemático, não uma escala oficial. Corrija a perspectiva no equipamento.</p><button id="floor-close">Voltar à mesa</button>';
   document.body.append(panel);
   const el=id=>panel.querySelector('#'+id);
-  function persist(){try{localStorage.setItem(KEY,JSON.stringify(s));}catch{}}
+  function persist(){try{localStorage.setItem(KEY,JSON.stringify({...s,mode:'floor'}));}catch{}}
   function render(){if(s.mode!=='floor')return;document.body.classList.add('floor-mode');app.innerHTML=svgMarkup(snapshot,s,calibrating);}
   function fields(){el('floor-mode-select').value=s.mode;el('floor-rotation').value=String(s.rotation);el('floor-margin').value=s.margin;el('floor-labels').checked=s.labels;el('floor-calibrate').disabled=s.mode!=='floor';el('floor-calibrate').textContent=calibrating?'Ocultar referência':'Exibir referência';}
   function hide(){panel.hidden=true;if(calibrating){calibrating=false;render();fields();}}
