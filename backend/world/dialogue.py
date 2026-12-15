@@ -15,13 +15,13 @@ from backend.cinema.library import get as get_scene
 from backend.director.live import ROOT, HEADERS, Target, Snapshot, local_only, master, reply
 from backend.intelligence import ollama
 from backend.memory.retrieval import retrieve
-from backend.memory import needs
+from backend.memory import needs, rumors
 from backend.memory.social import SocialChange, relationship, mood_state, validate_pair, apply_change
 from backend.laboratory.actor import NPCReply, check_reply
 from backend.world.sandbox import BASE, Identifier, ResolvedAction, actor, world, checked_uuid, previous_event, append_event
 
 router = APIRouter()
-PROMPT = Path(__file__).resolve().parents[1] / 'intelligence/prompts/npc_actor/v005.txt'
+PROMPT = Path(__file__).resolve().parents[1] / 'intelligence/prompts/npc_actor/v006.txt'
 PATH = BASE + '/{wid}/actors/{aid}'
 
 
@@ -90,7 +90,7 @@ def context(conn, wid, aid, body):
     messages = [{'role': 'system', 'content': PROMPT.read_text(encoding='utf-8').strip()},
                 {'role': 'user', 'content': json.dumps(data, ensure_ascii=False)}]
     token = hashlib.sha256(json.dumps([wid, aid, speaker.id, template, profile['revision'], social['revision'], emotion['revision'], need_state['revision'], messages], ensure_ascii=False).encode()).hexdigest()
-    return {'prompt_version': 'npc_actor/v005', 'context_token': token, 'messages': messages}, {**profile, 'id': aid}
+    return {'prompt_version': 'npc_actor/v006', 'context_token': token, 'messages': messages}, {**profile, 'id': aid}
 
 
 @router.get('/studio/world-dialogue', include_in_schema=False)
@@ -247,5 +247,26 @@ def change_needs(request: Request,wid: str,aid: str,body: needs.NeedChange):
             master(conn,request)
             npc(conn,wid,aid)
             return reply(needs.change(conn,wid,aid,body))
+    except SQLAlchemyError:
+        raise HTTPException(503,'Database unavailable; retry with same request id') from None
+
+
+@router.get(PATH + '/rumor-sources')
+def rumor_sources(request: Request,wid: str,aid: str):
+    local_only(request)
+    with request.app.state.engine.connect() as conn:
+        master(conn,request)
+        npc(conn,wid,aid)
+        return reply(rumors.sources(conn,wid,aid))
+
+
+@router.post(PATH + '/rumors')
+def relay_rumor(request: Request,wid: str,aid: str,body: rumors.Relay):
+    local_only(request)
+    try:
+        with request.app.state.engine.begin() as conn:
+            master(conn,request)
+            npc(conn,wid,aid)
+            return reply(rumors.relay(conn,wid,aid,body))
     except SQLAlchemyError:
         raise HTTPException(503,'Database unavailable; retry with same request id') from None
