@@ -7,7 +7,7 @@ from typing import Annotated,Literal
 from fastapi import APIRouter,HTTPException,Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse,Response
-from pydantic import BaseModel,ConfigDict,Field,StringConstraints
+from pydantic import BaseModel,ConfigDict,Field,StringConstraints,model_validator
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from backend.director.live import ROOT,HEADERS,local_only,master,reply
@@ -31,6 +31,13 @@ class Track(BaseModel):
     location_id:Identifier|None=None
     prerequisite_id:Identifier|None=None
     rights_note:Annotated[str,StringConstraints(strip_whitespace=True,min_length=1,max_length=500)]
+    automatic:bool=False
+
+    @model_validator(mode='after')
+    def loop_only(self):
+        if self.automatic and self.channel=='effect':
+            raise ValueError('Effects require manual playback')
+        return self
 
 
 class Release(BaseModel):
@@ -55,17 +62,33 @@ def metadata(row):
     return {'id':row['id'],**d.model_dump(),'enabled':bool(row['enabled']),'revision':row['revision'],'ready':row['sha256'] is not None,'duration_ms':row['duration_ms']}
 
 
-def eligible(conn,wid):
+def eligible_rows(conn,wid):
     visit=active(conn,wid)
     states=statuses(conn,wid)
-    result=[]
     for r in rows(conn,wid):
         if not r['enabled'] or not r['sha256']:continue
         d=Track.model_validate_json(r['definition'])
         if d.location_id is not None and (not visit or visit['location_id']!=d.location_id):continue
         if d.prerequisite_id is not None and states.get(d.prerequisite_id)!='fired':continue
-        result.append({'id':r['id'],'label':d.label,'channel':d.channel,'duration_ms':r['duration_ms']})
-    return sorted(result,key=lambda x:(x['channel'],x['label'],x['id']))
+        yield r,d
+
+
+def eligible(conn,wid):
+    return sorted([{'id':r['id'],'label':d.label,'channel':d.channel,'duration_ms':r['duration_ms']}
+                   for r,d in eligible_rows(conn,wid)],key=lambda x:(x['channel'],x['label'],x['id']))
+
+
+def automatic_tracks(conn,wid):
+    # Prefer a local event-specific loop, then event-specific, then local,
+    # then global. Stable ID tie-break; no random or repeated effect playback.
+    selected={}
+    for r,d in eligible_rows(conn,wid):
+        if not d.automatic or d.channel=='effect':
+            continue
+        priority=(int(d.prerequisite_id is not None),int(d.location_id is not None),r['id'])
+        if d.channel not in selected or priority>selected[d.channel][0]:
+            selected[d.channel]=(priority,r['id'])
+    return {channel:entry[1] for channel,entry in selected.items()}
 
 
 @router.get('/studio/soundscape',include_in_schema=False)
@@ -168,7 +191,9 @@ def release(request:Request,wid:str,tid:Identifier,body:Release):
 def available(request:Request):
     with request.app.state.engine.connect() as conn:
         row=bound(conn,request)
-        return reply({'tracks':eligible(conn,row['world_id'])})
+        tracks=eligible(conn,row['world_id'])
+        automatic=automatic_tracks(conn,row['world_id'])
+        return reply({'tracks':tracks,**({'automatic':automatic} if automatic else {})})
 
 
 @router.get(OP+'/{tid}/audio')

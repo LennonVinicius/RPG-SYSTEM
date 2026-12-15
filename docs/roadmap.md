@@ -25,7 +25,7 @@ Nenhum modelo ou regra está homologado. Revisar referências open source e lice
 O checklist resumido acima não substitui os critérios detalhados do plano diretor. Publicação de documentação não equivale a aprovação ou entrega funcional.
 
 ## Estado verificável da branch de desenvolvimento
-Base de validação confirmada: 8573bd2; CI 49461772712 aprovada. Entregas posteriores: caminhos alternativos de missão (8a584d9) e recompensas preparadas no operador (CI a verificar). Não implica homologação de mesa. PR #1 permanece em rascunho. Fases do plano diretor ainda não integralmente homologadas.
+Base de validação confirmada: 3a927a7; CI 49463731856 aprovada. Missões alternativas, recompensas, proezas de cura/condição/ataque, transformação, deslocamento especial e chefes com fases têm implementação inicial e CI aprovada. Acompanhamento sonoro contextual em validação. Não implica homologação de mesa. PR #1 permanece em rascunho. Fases do plano diretor ainda não integralmente homologadas.
 
 | Fase | Núcleo disponível | Restante principal |
 |---|---|---|
