@@ -24,7 +24,7 @@ from backend.events.automatic import trigger
 from backend.combat.tracker import sheet
 from backend.director.travel import Route, validate_routes, travel_options, current_location, Travel, travel_core
 from backend.world.sandbox import previous_event
-from backend.director import initiatives, contextual_initiatives, encounters, intent_selection, compound, compound_queue, npc_rest
+from backend.director import initiatives, contextual_initiatives, encounters, intent_selection, compound, compound_queue, npc_rest, npc_meal
 
 router=APIRouter()
 ADMIN='/api/v1/director/guided'
@@ -49,6 +49,7 @@ class Config(Strict):
     master_mode:Literal['manual','local']='manual'
     routes:list[Route]=Field(default_factory=list,max_length=80)
     npc_initiatives:bool=False
+    npc_food_items:list[Identifier]=Field(default_factory=list,max_length=40)
     initiative_rules:list[contextual_initiatives.Rule]=Field(default_factory=list,max_length=40)
     encounter_table:encounters.Table|None=None
 
@@ -197,6 +198,7 @@ def public(conn,row):
             'contacts':contacts(conn,row['world_id'],cfg.contacts),
             'initiatives':initiatives.options(conn,row['world_id'],cfg,row['revision']) if not pending(row) else [],
             'npc_rest':npc_rest.available(conn,row['world_id'],cfg) if not pending(row) else [],
+            'npc_meal':npc_meal.available(conn,row['world_id'],cfg) if not pending(row) else [],
             'exploration':exploration_view(conn,row['world_id'],cfg.exploration,cfg.actors),
             'pending':pending(row),'compound_queue':compound_queue.visible(conn,row['world_id'],cfg.actors),'routine_plan_available':routine_plan(pending(row)) is not None,'initiative_history':initiative_history(conn,row['world_id'],cfg.actors),'history':history(conn,row['world_id'])}
 
@@ -259,6 +261,7 @@ def configure(request:Request,body:Configure):
             validate_exploration(conn,body.world_id,cfg.exploration)
             validate_access(conn,body.world_id,cfg.combat_access,cfg.actors)
             validate_contacts(conn,body.world_id,cfg.contacts)
+            npc_meal.validate_food(conn,body.world_id,cfg.npc_food_items)
             contextual_initiatives.validate(conn,body.world_id,cfg)
             if cfg.encounter_table is not None:
                 encounters.validate(conn,body.world_id,cfg.encounter_table)
@@ -922,3 +925,21 @@ def complete_npc_rest(request:Request,body:npc_rest.Rest):
             return reply(save(conn,row,None))
     except SQLAlchemyError:
         raise HTTPException(503,'Rest not confirmed; refresh') from None
+
+
+@router.post(OP+'/npc-meal')
+def complete_npc_meal(request:Request,body:npc_meal.Meal):
+    checked_uuid(body.request_id)
+    proposed={'operation':'npc_meal',**body.model_dump()}
+    try:
+        with request.app.state.engine.begin() as conn:
+            row=bound(conn,request);wid=row['world_id']
+            if previous_event(conn,wid,body.request_id,proposed) is not None:
+                return reply(public(conn,row))
+            if pending(row) or row['revision']!=body.revision:
+                raise HTTPException(409,'Finish current action or refresh')
+            result=npc_meal.execute(conn,wid,config(row),body)
+            append_event(conn,wid,body.request_id,{'kind':'npc_meal','request':proposed,'result':result},{result['actor_id']:result['line']})
+            return reply(save(conn,row,None))
+    except SQLAlchemyError:
+        raise HTTPException(503,'Meal not confirmed; refresh') from None

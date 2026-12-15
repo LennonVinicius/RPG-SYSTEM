@@ -13,6 +13,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from backend.director.live import ROOT, HEADERS, local_only, master, reply
 from backend.director.guided import Config, encode
+from backend.director.npc_meal import validate_food
 from backend.director.guided_effects import validate_opportunities
 from backend.director.guided_movement import validate_exploration
 from backend.director.guided_dialogue import validate_contacts
@@ -194,6 +195,7 @@ def install(conn,p,wid,request_id,fingerprint):
     validate_exploration(conn,wid,cfg.exploration)
     validate_access(conn,wid,cfg.combat_access,cfg.actors)
     validate_contacts(conn,wid,cfg.contacts)
+    validate_food(conn,wid,cfg.npc_food_items)
     validate_routes(conn,wid,cfg.actors,cfg.routes)
     # Do not replace a running operator's world, publish secrets or issue credentials.
     conn.execute(text('INSERT INTO world_guided_play VALUES (:w,NULL,:h,:c,1,NULL)'),{'w':wid,'h':'0'*64,'c':cfg.model_dump_json()})
