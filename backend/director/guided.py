@@ -318,10 +318,16 @@ def intent_context(conn,row,body):
         raise HTTPException(409,'Action changed or pending')
     if body.actor_id not in cfg.actors:
         raise HTTPException(403,'Actor not authorized')
-    wid=row['world_id']
+    return actor_choices(conn,row,body.actor_id)
+
+
+def actor_choices(conn,row,aid):
+    cfg=config(row);wid=row['world_id']
+    if aid not in cfg.actors:
+        raise HTTPException(403,'Actor not authorized')
     choices=contacts(conn,wid,cfg.contacts)
-    opportunities=[public_opportunity(o) for o in cfg.opportunities if o.actor_id==body.actor_id]
-    opportunities.extend(m['public'] for m in movement_options(conn,wid,cfg.exploration,[body.actor_id]))
+    opportunities=[public_opportunity(o) for o in cfg.opportunities if o.actor_id==aid]
+    opportunities.extend(m['public'] for m in movement_options(conn,wid,cfg.exploration,[aid]))
     return choices,opportunities
 
 
@@ -505,6 +511,34 @@ def build_attempt(conn,row,body):
                 raise HTTPException(403,'Interaction not authorized')
             proposal['opportunity']=move
     return proposal
+
+
+def pending_intent_context(conn,row,body):
+    p=checked(row,body,'plan')
+    choices,options=actor_choices(conn,row,p['actor_id'])
+    return p,choices,options
+
+
+@router.post(OP+'/suggest-pending-interaction')
+def suggest_pending_interaction(request:Request,body:Generate):
+    """Identify an interaction for the exact locked attempt, without mutating it."""
+    with request.app.state.engine.connect() as conn:
+        row=bound(conn,request);wid=row['world_id']
+        p,choices,options=pending_intent_context(conn,row,body)
+    if not choices and not options:
+        return reply({'suggestion':intent_selection.validate(intent_selection.Selection(kind='free'),choices,options)})
+    try:
+        raw,_=ollama.generate(body.model,intent_selection.messages(p['attempt'],choices,options),intent_selection.Selection.model_json_schema())
+        selected=intent_selection.Selection.model_validate_json(raw)
+    except ollama.ModelError as exc:
+        raise HTTPException(503,exc.code) from None
+    except ValidationError:
+        raise HTTPException(502,'Invalid interaction suggestion') from None
+    with request.app.state.engine.connect() as conn:
+        row=bound(conn,request)
+        if row['world_id']!=wid or pending_intent_context(conn,row,body)!=(p,choices,options):
+            raise HTTPException(409,'Pending interaction changed; refresh')
+        return reply({'suggestion':intent_selection.validate(selected,choices,options)})
 
 
 class ReviseAttempt(Attempt):
