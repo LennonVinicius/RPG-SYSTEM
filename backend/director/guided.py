@@ -347,6 +347,68 @@ def suggest_interaction(request:Request,body:intent_selection.Query):
         return reply({'suggestion':intent_selection.validate(selected,choices,options)})
 
 
+def build_attempt(conn,row,body):
+    wid=row['world_id']
+    if body.actor_id not in config(row).actors:
+        raise HTTPException(403,'Actor not authorized')
+    if body.npc_id is not None and body.opportunity_id is not None:
+        raise HTTPException(422,'Choose conversation or structured interaction')
+    proposal={'phase':'plan','request_id':body.request_id,'actor_id':body.actor_id,
+        'actor':actor(conn,wid,body.actor_id).name,'attempt':body.attempt}
+    if body.npc_id is not None:
+        contact=next((x for x in contacts(conn,wid,config(row).contacts) if x['id']==body.npc_id),None)
+        if contact is None:
+            raise HTTPException(403,'NPC not available for conversation')
+        proposal['contact']=contact
+    if body.opportunity_id is not None:
+        option=next((x for x in config(row).opportunities if x.id==body.opportunity_id and x.actor_id==body.actor_id),None)
+        if option is not None:
+            proposal['opportunity']=public_opportunity(option)
+        else:
+            cfg=config(row)
+            move=next((m['public'] for m in movement_options(conn,wid,cfg.exploration,cfg.actors) if m['public']['id']==body.opportunity_id and m['public']['actor_id']==body.actor_id),None)
+            if move is None:
+                raise HTTPException(403,'Interaction not authorized')
+            proposal['opportunity']=move
+    return proposal
+
+
+class ReviseAttempt(Attempt):
+    confirmed:Literal[True]
+
+
+@router.post(OP+'/revise-attempt')
+def revise_attempt(request:Request,body:ReviseAttempt):
+    """Only before a plan is accepted; no rollback of committed mechanics."""
+    try:
+        with request.app.state.engine.begin() as conn:
+            row=bound(conn,request)
+            p=checked(row,body,'plan')
+            if p['actor_id']!=body.actor_id:
+                raise HTTPException(422,'Cannot change the acting character')
+            return reply(save(conn,row,build_attempt(conn,row,body)))
+    except SQLAlchemyError:
+        raise HTTPException(503,'Revision not confirmed; refresh') from None
+
+
+@router.post(OP+'/cancel-attempt')
+def cancel_attempt(request:Request,body:RoutineStep):
+    """Consume the original action ID so an abandoned attempt cannot be replayed."""
+    checked_uuid(body.request_id)
+    proposed={'operation':'cancel_guided_attempt',**body.model_dump()}
+    try:
+        with request.app.state.engine.begin() as conn:
+            row=bound(conn,request);wid=row['world_id']
+            if previous_event(conn,wid,body.request_id,proposed) is not None:
+                return reply(public(conn,row))
+            p=checked(row,body,'plan')
+            append_event(conn,wid,body.request_id,{'kind':'guided_cancelled','request':proposed,
+                         'result':{'cancelled':True,'actor_id':p['actor_id']}},{})
+            return reply(save(conn,row,None))
+    except SQLAlchemyError:
+        raise HTTPException(503,'Cancellation not confirmed; refresh') from None
+
+
 @router.post(OP+'/attempt')
 def attempt(request:Request,body:Attempt):
     checked_uuid(body.request_id)
@@ -362,23 +424,7 @@ def attempt(request:Request,body:Attempt):
             raise HTTPException(409,'Action changed or pending')
         if conn.execute(text('SELECT 1 FROM world_events WHERE world_id=:w AND request_id=:r'),{'w':wid,'r':body.request_id}).scalar_one_or_none():
             raise HTTPException(409,'Request already recorded')
-        proposal={'phase':'plan','request_id':body.request_id,'actor_id':body.actor_id,
-            'actor':actor(conn,wid,body.actor_id).name,'attempt':body.attempt}
-        if body.npc_id is not None:
-            contact=next((x for x in contacts(conn,wid,config(row).contacts) if x['id']==body.npc_id),None)
-            if contact is None:
-                raise HTTPException(403,'NPC not available for conversation')
-            proposal['contact']=contact
-        if body.opportunity_id is not None:
-            option=next((x for x in config(row).opportunities if x.id==body.opportunity_id and x.actor_id==body.actor_id),None)
-            if option is not None:
-                proposal['opportunity']=public_opportunity(option)
-            else:
-                cfg=config(row)
-                move=next((m['public'] for m in movement_options(conn,wid,cfg.exploration,cfg.actors) if m['public']['id']==body.opportunity_id and m['public']['actor_id']==body.actor_id),None)
-                if move is None:
-                    raise HTTPException(403,'Interaction not authorized')
-                proposal['opportunity']=move
+        proposal=build_attempt(conn,row,body)
         return reply(save(conn,row,proposal))
 
 

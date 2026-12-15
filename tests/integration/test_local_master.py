@@ -147,3 +147,51 @@ def test_model_suggests_only_authorized_interaction_without_effect(tmp_path,monk
         assert c.post(OP+'/suggest-interaction',headers=op,json=body).json()['suggestion']['kind']=='free'
         assert c.get(OP,headers=op).json()==d
         assert c.post(OP+'/suggest-interaction',headers=op,json=body|{'actor_id':'merchant'}).status_code==403
+
+
+def test_revise_and_cancel_before_plan_preserve_world_and_block_replay(tmp_path):
+    from test_guided_effects import option,stock
+    s=Settings(tmp_path/'clarify.db');upgrade_database(s)
+    with client(s) as c:
+        h,v,w,op=init(c,'manual')
+        cfg=c.get(BASE+'/guided/'+w.rsplit('/',1)[1],headers=h).json()['configuration']
+        assert c.put(BASE+'/guided',headers=h,json=cfg|dict(world_id=w.rsplit('/',1)[1],confirmed=True,opportunities=[option('purchase',unit_price=5)])).status_code==200
+        initial=c.get(OP,headers=op).json()
+        original=dict(revision=initial['revision'],request_id=str(uuid4()),actor_id='hero',attempt='Pego o mapa')
+        d=c.post(OP+'/attempt',headers=op,json=original).json()
+        b=dict(revision=d['revision'],request_id=original['request_id'],actor_id='hero',attempt='Compro o mapa',opportunity_id='offer',confirmed=True)
+        assert c.post(OP+'/revise-attempt',headers=v,json=b).status_code==401
+        assert c.post(OP+'/revise-attempt',headers=op,json=b|{'opportunity_id':'invented'}).status_code==403
+        r=c.post(OP+'/revise-attempt',headers=op,json=b)
+        assert r.status_code==200,r.text
+        d=r.json();assert d['pending']['attempt']=='Compro o mapa'
+        assert d['pending']['opportunity']['id']=='offer'
+        assert stock(c,h,w,'hero','coin')==20
+        assert c.post(OP+'/revise-attempt',headers=op,json=b).status_code==409
+        cancel=dict(revision=d['revision'],request_id=b['request_id'],confirmed=True)
+        r=c.post(OP+'/cancel-attempt',headers=op,json=cancel)
+        assert r.status_code==200,r.text
+        assert r.json()['pending'] is None
+        assert c.post(OP+'/cancel-attempt',headers=op,json=cancel).json()==r.json()
+        assert c.post(OP+'/attempt',headers=op,json=original|{'revision':r.json()['revision']}).status_code==409
+        assert stock(c,h,w,'hero','coin')==20 and stock(c,h,w,'merchant','map')==1
+    with client(s) as c:
+        assert c.get(OP,headers=op).json()['pending'] is None
+
+
+def test_cannot_cancel_after_effect_is_committed(tmp_path):
+    from test_guided_effects import option,stock
+    s=Settings(tmp_path/'clarify-effect.db');upgrade_database(s)
+    with client(s) as c:
+        h,v,w,op=init(c,'manual')
+        cfg=c.get(BASE+'/guided/'+w.rsplit('/',1)[1],headers=h).json()['configuration']
+        assert c.put(BASE+'/guided',headers=h,json=cfg|dict(world_id=w.rsplit('/',1)[1],confirmed=True,opportunities=[option('purchase',unit_price=5)])).status_code==200
+        d=c.get(OP,headers=op).json()
+        rid=str(uuid4())
+        d=c.post(OP+'/attempt',headers=op,json=dict(revision=d['revision'],request_id=rid,actor_id='hero',attempt='Compro mapa',opportunity_id='offer')).json()
+        r=c.post(OP+'/routine-plan',headers=op,json=dict(revision=d['revision'],request_id=rid,confirmed=True))
+        assert r.status_code==200,r.text
+        d=r.json()
+        assert c.post(OP+'/cancel-attempt',headers=op,json=dict(revision=d['revision'],request_id=rid,confirmed=True)).status_code==409
+        assert stock(c,h,w,'hero','map')==1 and stock(c,h,w,'hero','coin')==15
+        assert c.get(OP,headers=op).json()['pending']['phase']=='narrate'
