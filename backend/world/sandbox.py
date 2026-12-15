@@ -288,6 +288,9 @@ def expected_quantity(conn, wid, aid, iid):
         elif kind == 'reward_grant' and event['request']['item'] == iid:
             p = event['request']
             expected += p['quantity'] if aid == p['actor_id'] else -p['quantity'] if aid == p['source'] else 0
+        elif kind == 'guided_transfer' and event['result']['success'] and event['request']['item'] == iid:
+            p = event['request']
+            expected += p['quantity'] if aid == p['destination'] else -p['quantity'] if aid == p['source'] else 0
         elif kind in ('gift', 'theft') and event['success'] and event['item'] == iid:
             expected += event['quantity'] if aid == event['destination'] else -event['quantity'] if aid == event['source'] else 0
     return expected
