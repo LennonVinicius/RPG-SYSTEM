@@ -411,6 +411,38 @@ def preview_attack(request: Request, wid: str, body: AttackInput):
         return reply(result)
 
 
+def apply_attack_core(conn, wid, body, defeat_condition, automatic=False):
+    """Apply validated attack inside caller's transaction; caller records event."""
+    current, target, result = attack_plan(conn, wid, body)
+    if automatic:
+        defeat_condition = defeat_condition if result['defeat_required'] else None
+    if result['defeat_required'] != (defeat_condition is not None):
+        raise HTTPException(422, 'Confirm a defeat condition only when damage exceeds remaining health')
+    state = {k: v for k, v in current.items() if k != 'revision'}
+    if body.attack_base_pool is not None or body.attack_reroll is not None:
+        attacker = sheet(conn, wid, body.attacker_id)
+        values = {k: v for k, v in attacker.items() if k != 'revision'}
+        for use, value in (('add_dice', body.attack_base_pool), ('reroll', body.attack_reroll)):
+            if value is not None:
+                values['hero_points'] -= 1
+                mark_hero(state, body.attacker_id, use)
+        save_sheet(conn, wid, body.attacker_id, Sheet.model_validate(values), attacker['revision'])
+    if result['damage'] or body.reaction_base_pool is not None or body.reaction_reroll is not None:
+        values = {k: v for k, v in target.items() if k != 'revision'}
+        for use, value in (('add_dice', body.reaction_base_pool), ('reroll', body.reaction_reroll)):
+            if value is not None:
+                values['hero_points'] -= 1
+                mark_hero(state, body.target_id, use)
+        values['hp'] = result['hp_after']
+        if defeat_condition and defeat_condition not in values['conditions']:
+            if len(values['conditions']) >= 12:
+                raise HTTPException(409, 'Condition limit reached')
+            values['conditions'].append(defeat_condition)
+        save_sheet(conn, wid, body.target_id, Sheet.model_validate(values), target['revision'])
+    save_combat(conn, wid, state, body.revision)
+    return {**result, 'combat_id':state['id'], 'revision':body.revision+1, 'defeat_condition':defeat_condition}
+
+
 @router.post(PATH + '/attack')
 def apply_attack(request: Request, wid: str, body: Attack):
     local_only(request)
@@ -426,33 +458,8 @@ def apply_attack(request: Request, wid: str, body: Attack):
             replay = previous_event(conn, wid, body.request_id, proposed)
             if replay is not None:
                 return reply(replay)
-            current, target, result = attack_plan(conn, wid, body)
-            if result['defeat_required'] != (body.defeat_condition is not None):
-                raise HTTPException(422, 'Confirm a defeat condition only when damage exceeds remaining health')
-            state = {k: v for k, v in current.items() if k != 'revision'}
-            if body.attack_base_pool is not None or body.attack_reroll is not None:
-                attacker = sheet(conn, wid, body.attacker_id)
-                values = {k: v for k, v in attacker.items() if k != 'revision'}
-                for use, value in (('add_dice', body.attack_base_pool), ('reroll', body.attack_reroll)):
-                    if value is not None:
-                        values['hero_points'] -= 1
-                        mark_hero(state, body.attacker_id, use)
-                save_sheet(conn, wid, body.attacker_id, Sheet.model_validate(values), attacker['revision'])
-            if result['damage'] or body.reaction_base_pool is not None or body.reaction_reroll is not None:
-                values = {k: v for k, v in target.items() if k != 'revision'}
-                for use, value in (('add_dice', body.reaction_base_pool), ('reroll', body.reaction_reroll)):
-                    if value is not None:
-                        values['hero_points'] -= 1
-                        mark_hero(state, body.target_id, use)
-                values['hp'] = result['hp_after']
-                if body.defeat_condition and body.defeat_condition not in values['conditions']:
-                    if len(values['conditions']) >= 12:
-                        raise HTTPException(409, 'Condition limit reached')
-                    values['conditions'].append(body.defeat_condition)
-                save_sheet(conn, wid, body.target_id, Sheet.model_validate(values), target['revision'])
-            save_combat(conn, wid, state, body.revision)
-            return record(conn, wid, body, proposed, {**result, 'combat_id':state['id'],
-                          'revision':body.revision+1, 'defeat_condition':body.defeat_condition})
+            result = apply_attack_core(conn, wid, body, body.defeat_condition)
+            return record(conn, wid, body, proposed, result)
     except SQLAlchemyError:
         raise HTTPException(503, 'Database unavailable; retry with same request id') from None
 

@@ -32,6 +32,7 @@ from backend.rules.group_routes import router as group_router
 from backend.director.rehearsal import router as rehearsal_router
 from backend.documents.printables import router as print_router
 from backend.director.guided import router as guided_router
+from backend.director.guided_combat import router as guided_combat_router
 from backend.core.database import make_engine, schema_ready
 
 logger = logging.getLogger("bebox")
@@ -78,6 +79,7 @@ def create_app(settings: Settings | None = None):
     app.include_router(rehearsal_router)
     app.include_router(print_router)
     app.include_router(guided_router)
+    app.include_router(guided_combat_router)
 
     @app.get("/health/live")
     def live():

@@ -17,6 +17,7 @@ from backend.world.sandbox import Identifier, checked_uuid, world, actor, append
 from backend.director.guided_effects import Opportunity, validate_opportunities, resolve_effect, public_opportunity
 from backend.director.guided_movement import Exploration, validate_exploration, exploration_view, movement_options, resolve_movement, publish_map
 from backend.director.live import Target
+from backend.director.combat_access import CombatAccess, validate_access
 
 router=APIRouter()
 ADMIN='/api/v1/director/guided'
@@ -36,6 +37,7 @@ class Config(Strict):
     opportunities:list[Opportunity]=Field(default_factory=list,max_length=40)
     exploration:Exploration|None=None
     display_mode:Literal['tv_projector','printed_tablet','projector_only']='tv_projector'
+    combat_access:CombatAccess|None=None
 
 
 class Configure(Config):
@@ -192,6 +194,7 @@ def configure(request:Request,body:Configure):
                 player(conn,body.world_id,aid)
             validate_opportunities(conn,body.world_id,cfg.actors,cfg.opportunities)
             validate_exploration(conn,body.world_id,cfg.exploration)
+            validate_access(conn,body.world_id,cfg.combat_access)
             old=find(conn,body.world_id)
             if old and pending(old) and config(old)!=cfg:
                 raise HTTPException(409,'Finish pending action before changing configuration')
