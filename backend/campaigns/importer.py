@@ -16,6 +16,7 @@ from backend.director.guided import Config, encode
 from backend.director.guided_effects import validate_opportunities
 from backend.director.guided_movement import validate_exploration
 from backend.director.guided_dialogue import validate_contacts
+from backend.director.travel import validate_routes
 from backend.director.combat_access import validate_access
 from backend.world.sandbox import Short, Identifier, ResolvedAction, checked_uuid, append_event, MAX_QUANTITY
 from backend.combat.tracker import Sheet, save_sheet
@@ -193,6 +194,7 @@ def install(conn,p,wid,request_id,fingerprint):
     validate_exploration(conn,wid,cfg.exploration)
     validate_access(conn,wid,cfg.combat_access,cfg.actors)
     validate_contacts(conn,wid,cfg.contacts)
+    validate_routes(conn,wid,cfg.actors,cfg.routes)
     # Do not replace a running operator's world, publish secrets or issue credentials.
     conn.execute(text('INSERT INTO world_guided_play VALUES (:w,NULL,:h,:c,1,NULL)'),{'w':wid,'h':'0'*64,'c':cfg.model_dump_json()})
 

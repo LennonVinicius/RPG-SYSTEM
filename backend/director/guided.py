@@ -22,6 +22,8 @@ from backend.director.private_cues import eligible_cues, choose_cue, cue_signatu
 from backend.director.guided_dialogue import Contact, validate_contacts, contacts, npc_context, npc_suggestion, heard_dialogue
 from backend.events.automatic import trigger
 from backend.combat.tracker import sheet
+from backend.director.travel import Route, validate_routes, travel_options, current_location, Travel, travel_core
+from backend.world.sandbox import previous_event
 
 router=APIRouter()
 ADMIN='/api/v1/director/guided'
@@ -44,6 +46,7 @@ class Config(Strict):
     combat_access:CombatAccess|None=None
     contacts:list[Contact]=Field(default_factory=list,max_length=40)
     master_mode:Literal['manual','local']='manual'
+    routes:list[Route]=Field(default_factory=list,max_length=80)
 
 
 class Configure(Config):
@@ -150,6 +153,8 @@ def public(conn,row):
             'opportunities':[public_opportunity(x) for x in cfg.opportunities]+[x['public'] for x in movement_options(conn,row['world_id'],cfg.exploration,cfg.actors)],
             'display_mode':cfg.display_mode,
             'master_mode':cfg.master_mode,
+            'location':current_location(conn,row['world_id']),
+            'routes':travel_options(conn,row['world_id'],cfg.routes,row['revision']) if not pending(row) else [],
             'contacts':contacts(conn,row['world_id'],cfg.contacts),
             'exploration':exploration_view(conn,row['world_id'],cfg.exploration,cfg.actors),
             'pending':pending(row),'history':history(conn,row['world_id'])}
@@ -213,6 +218,7 @@ def configure(request:Request,body:Configure):
             validate_exploration(conn,body.world_id,cfg.exploration)
             validate_access(conn,body.world_id,cfg.combat_access,cfg.actors)
             validate_contacts(conn,body.world_id,cfg.contacts)
+            validate_routes(conn,body.world_id,cfg.actors,cfg.routes)
             old=find(conn,body.world_id)
             if old and pending(old) and config(old)!=cfg:
                 raise HTTPException(409,'Finish pending action before changing configuration')
@@ -231,6 +237,24 @@ def configure(request:Request,body:Configure):
 def state(request:Request):
     with request.app.state.engine.connect() as conn:
         return reply(public(conn,bound(conn,request)))
+
+
+@router.post(OP+'/travel')
+def travel(request:Request,body:Travel):
+    checked_uuid(body.request_id)
+    proposed={'kind':'guided_travel',**body.model_dump()}
+    try:
+        with request.app.state.engine.begin() as conn:
+            row=bound(conn,request);wid=row['world_id']
+            replay=previous_event(conn,wid,body.request_id,proposed)
+            if replay is not None:
+                return reply(public(conn,row))
+            if row['revision']!=body.revision or pending(row):
+                raise HTTPException(409,'Finish current action or refresh')
+            travel_core(conn,row,config(row),body,proposed)
+            return reply(public(conn,find(conn,wid)))
+    except SQLAlchemyError:
+        raise HTTPException(503,'Travel not confirmed; refresh or retry same request') from None
 
 
 @router.post(OP+'/map')
