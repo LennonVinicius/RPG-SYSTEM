@@ -411,7 +411,7 @@ def preview_attack(request: Request, wid: str, body: AttackInput):
         return reply(result)
 
 
-def apply_attack_core(conn, wid, body, defeat_condition, automatic=False):
+def apply_attack_core(conn, wid, body, defeat_condition, automatic=False, activate=False):
     """Apply validated attack inside caller's transaction; caller records event."""
     current, target, result = attack_plan(conn, wid, body)
     if automatic:
@@ -419,10 +419,12 @@ def apply_attack_core(conn, wid, body, defeat_condition, automatic=False):
     if result['defeat_required'] != (defeat_condition is not None):
         raise HTTPException(422, 'Confirm a defeat condition only when damage exceeds remaining health')
     state = {k: v for k, v in current.items() if k != 'revision'}
-    if body.attack_base_pool is not None or body.attack_reroll is not None:
-        attacker = sheet(conn, wid, body.attacker_id)
+    if activate or body.attack_base_pool is not None or body.attack_reroll is not None:
+        attacker = check_hero(conn,wid,current,body.attacker_id,'activate') if activate else sheet(conn, wid, body.attacker_id)
+        if activate and attacker['hero_points'] < 1+int(body.attack_base_pool is not None)+int(body.attack_reroll is not None):
+            raise HTTPException(409,'Insufficient Hero points for combined uses')
         values = {k: v for k, v in attacker.items() if k != 'revision'}
-        for use, value in (('add_dice', body.attack_base_pool), ('reroll', body.attack_reroll)):
+        for use, value in (('activate', True if activate else None), ('add_dice', body.attack_base_pool), ('reroll', body.attack_reroll)):
             if value is not None:
                 values['hero_points'] -= 1
                 mark_hero(state, body.attacker_id, use)

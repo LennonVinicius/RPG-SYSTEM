@@ -20,7 +20,7 @@ PATH='/api/v1/operator/combat'
 
 
 class Attack(ResolvedAction, AttackInput):
-    pass
+    ability_id:Identifier|None=None
 
 
 class Advance(ResolvedAction):
@@ -98,10 +98,23 @@ def hero_options(conn,wid,cfg,state):
     return options
 
 
+def offensive_options(conn,wid,cfg,state):
+    aid=state['order'][state['index']]['actor_id']
+    if aid not in cfg.actors:
+        return []
+    profile=sheet(conn,wid,aid)
+    if not profile or profile['hero_points']<1 or any(c.strip().casefold()=='para baixo' for c in profile['conditions']) or 'activate' in state.get('hero_uses',{}).get(aid,[]):
+        return []
+    targets=[p['actor_id'] for p in state['order'] if p['actor_id'] in cfg.combat_access.npcs]
+    if not targets:
+        return []
+    return [{'id':r.ability_id,'name':get_ability(conn,wid,aid,r.ability_id).name,'test':r.test.model_dump(),'targets':targets} for r in cfg.combat_access.offensive if r.actor_id==aid]
+
+
 def view(conn,row,cfg):
     wid=row['world_id'];state=combat(conn,wid)
     if not state or not state['active']:
-        return {'active':False,'participants':[],'turn':None,'revision':None,'round':None,'blocked':False,'hero_options':[]}
+        return {'active':False,'participants':[],'turn':None,'revision':None,'round':None,'blocked':False,'hero_options':[],'offensive_options':[]}
     visible=allowed(cfg);participants=[]
     for p in state['order']:
         aid=p['actor_id']
@@ -116,7 +129,7 @@ def view(conn,row,cfg):
     aid=state['order'][state['index']]['actor_id']
     return {'active':True,'participants':participants,'turn':aid if aid in visible else None,
             'revision':state['revision'],'round':state['round'],'blocked':bool(pending(row)),
-            'hero_options':hero_options(conn,wid,cfg,state)}
+            'hero_options':hero_options(conn,wid,cfg,state),'offensive_options':offensive_options(conn,wid,cfg,state)}
 
 
 @router.get('/operator/combat',include_in_schema=False)
@@ -153,6 +166,8 @@ def handoff(conn,row,cfg,line,title='Resultado do ataque'):
 def attack(request:Request,body:Attack):
     checked_uuid(body.request_id)
     proposed={'operation':'guided_basic_attack',**body.model_dump()}
+    if body.ability_id is None:
+        proposed.pop('ability_id')
     try:
         with request.app.state.engine.begin() as conn:
             row,cfg=access(conn,request,True);wid=row['world_id']
@@ -161,9 +176,22 @@ def attack(request:Request,body:Attack):
             replay=previous_event(conn,wid,body.request_id,proposed)
             if replay is not None:
                 return reply(public_result(replay,True))
-            result=apply_attack_core(conn,wid,body,cfg.combat_access.defeat_condition,automatic=True)
+            ability=None
+            if body.ability_id is not None:
+                state=combat(conn,wid)
+                if not state or not state['active'] or state['revision']!=body.revision:
+                    raise HTTPException(409,'Combat changed')
+                if body.attacker_id!=state['order'][state['index']]['actor_id']:
+                    raise HTTPException(409,'Select current attacker')
+                ability=next((x for x in offensive_options(conn,wid,cfg,state) if x['id']==body.ability_id and body.target_id in x['targets']),None)
+                if ability is None:
+                    raise HTTPException(409,'Offensive ability unavailable')
+                base=body.attack_base_pool if body.attack_base_pool is not None else body.attack.pool
+                if {'pool':base,'difficulty':body.attack.difficulty,'threshold':body.attack.threshold}!=ability['test']:
+                    raise HTTPException(422,'Roll must match approved ability test')
+            result=apply_attack_core(conn,wid,body,cfg.combat_access.defeat_condition,automatic=True,activate=ability is not None)
             a=actor(conn,wid,body.attacker_id).name;b=actor(conn,wid,body.target_id).name
-            line=f'{a} atacou {b}. '+(f'Acertou e causou {result["damage"]} de dano.' if result['success'] else 'O ataque falhou.')
+            line=(f'{a} usou {ability["name"]} contra {b}. ' if ability else f'{a} atacou {b}. ')+(f'Acertou e causou {result["damage"]} de dano.' if result['success'] else 'O ataque falhou.')
             if result['defeat_required']:
                 line+=' O alvo foi derrotado.'
             line=line[:500]

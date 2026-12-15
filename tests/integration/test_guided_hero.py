@@ -100,3 +100,35 @@ def test_authorized_condition_ability_uses_shared_ledger_and_expires(tmp_path):
         r=c.post(OP+'/hero',headers=op,json=fail);assert r.status_code==200,r.text
         assert not r.json()['success'] and r.json()['applied_condition'] is None and r.json()['hero_points']==1
         assert c.get(fight,headers=h).json()['combat'].get('timed_conditions',[])==[]
+
+
+def test_offensive_ability_validates_dice_and_combined_hero_cost(tmp_path):
+    s=Settings(tmp_path/'offensive.db');upgrade_database(s)
+    with client(s) as c:
+        h,v,w=setup(c);op=issue(c,h);fight=w+'/combat'
+        assert c.put(fight+'/sheets/hero',headers=h,json=dict(revision=0,hp=5,max_hp=5,hero_points=2)).status_code==200
+        assert c.put(fight+'/sheets/merchant',headers=h,json=dict(revision=0,hp=5,max_hp=5)).status_code==200
+        aid=c.post(w+'/equipment/abilities',headers=h,json=cmd(actor_id='hero',name='Golpe de ensaio',attribute='Confusão',weight=1,effect='Ataque de ensaio',cost='1 PH')).json()['ability_id']
+        test=dict(pool=2,difficulty=1,threshold=4)
+        cfg=dict(world_id=w.rsplit('/',1)[1],actors=['hero'],context='Público',combat_access=dict(npcs=['merchant'],defeat_condition='Derrotado',offensive=[dict(actor_id='hero',ability_id=aid,test=test)]),confirmed=True)
+        assert c.put(BASE+'/guided',headers=h,json=cfg).status_code==200
+        assert c.post(fight+'/start',headers=h,json=cmd(revision=0,name='Encontro',participants=[dict(actor_id='hero',initiative=2),dict(actor_id='merchant',initiative=1)])).status_code==200
+        d=c.get(OP,headers=op).json()
+        assert d['offensive_options']==[dict(id=aid,name='Golpe de ensaio',test=test,targets=['merchant'])]
+        b=cmd(revision=1,attacker_id='hero',target_id='merchant',ability_id=aid,attack=dict(**test,initial=[4,4]))
+        assert c.post(OP+'/attack',headers=v,json=b).status_code==401
+        assert c.post(OP+'/attack',headers=op,json=b|{'ability_id':'missing'}).status_code==409
+        assert c.post(OP+'/attack',headers=op,json=b|{'attack':dict(pool=1,difficulty=1,threshold=4,initial=[4])}).status_code==422
+        assert c.get(OP,headers=op).json()==d
+        # Defence cancels the attack; activation and bonus still cost 2 PH.
+        b=b|dict(attack=dict(pool=4,difficulty=1,threshold=4,initial=[4,4,1,1]),attack_base_pool=2,reaction=dict(pool=2,difficulty=0,initial=[4,4]))
+        r=c.post(OP+'/attack',headers=op,json=b);assert r.status_code==200,r.text
+        assert not r.json()['success'] and r.json()['damage']==0 and 'hp_after' not in r.json()
+        assert c.post(OP+'/attack',headers=op,json=b).json()['replayed']
+        d=c.get(OP,headers=op).json()
+        assert d['offensive_options']==[]
+        assert next(x for x in d['participants'] if x['id']=='hero')['sheet']['hero_points']==0
+        assert c.post(OP+'/attack',headers=op,json=cmd(revision=2,attacker_id='hero',target_id='merchant',ability_id=aid,attack=dict(**test,initial=[4,4]))).status_code==409
+        assert next(x for x in c.get(fight,headers=h).json()['actors'] if x['id']=='merchant')['sheet']['hp']==5
+    with client(s) as c:
+        assert next(x for x in c.get(OP,headers=op).json()['participants'] if x['id']=='hero')['sheet']['hero_points']==0

@@ -49,12 +49,20 @@ class ConditionAbility(BaseModel):
         return self
 
 
+class OffensiveAbility(BaseModel):
+    model_config=ConfigDict(extra='forbid',strict=True)
+    actor_id:Identifier
+    ability_id:Identifier
+    test:HealingTest
+
+
 class CombatAccess(BaseModel):
     model_config=ConfigDict(extra='forbid',strict=True)
     npcs:list[Identifier]=Field(default_factory=list,max_length=20)
     defeat_condition:Label
     healing:list[HealingAbility]=Field(default_factory=list,max_length=30)
     conditions:list[ConditionAbility]=Field(default_factory=list,max_length=30)
+    offensive:list[OffensiveAbility]=Field(default_factory=list,max_length=30)
 
 
 def validate_access(conn,wid,cfg,players=()):
@@ -66,7 +74,7 @@ def validate_access(conn,wid,cfg,players=()):
         if actor(conn,wid,aid).kind!='npc':
             raise HTTPException(422,'Select only revealed NPCs')
 
-    rules=[*cfg.healing,*cfg.conditions]
+    rules=[*cfg.healing,*cfg.conditions,*cfg.offensive]
     if len({(x.actor_id,x.ability_id) for x in rules})!=len(rules):
         raise HTTPException(422,'Duplicate ability authorization')
     for rule in rules:
