@@ -221,6 +221,7 @@ def command(request: Request, wid: str, body: Command):
             state = {k: v for k, v in current.items() if k != 'revision'}
             op = body.operation
             if op == 'advance':
+                state.pop('hero_uses', None)
                 state['index'] += 1
                 if state['index'] == len(state['order']):
                     state['index'] = 0
@@ -261,6 +262,8 @@ class AttackInput(BaseModel):
     attack: Roll
     reaction: Roll | None = None
     extra_damage: int = Field(default=0, ge=0, le=200)
+    attack_base_pool: int | None = Field(default=None, ge=1, le=98)
+    reaction_base_pool: int | None = Field(default=None, ge=1, le=98)
 
     @model_validator(mode='after')
     def distinct(self):
@@ -268,6 +271,10 @@ class AttackInput(BaseModel):
             raise ValueError('Choose a distinct target')
         if self.reaction is not None and self.reaction.difficulty != 0:
             raise ValueError('Reaction difficulty must be zero')
+        if self.attack_base_pool is not None and self.attack.pool != self.attack_base_pool + 2:
+            raise ValueError('Hero bonus requires exactly two additional initial dice')
+        if self.reaction_base_pool is not None and (self.reaction is None or self.reaction.pool != self.reaction_base_pool + 2):
+            raise ValueError('Hero reaction bonus requires exactly two additional initial dice')
         return self
 
 
@@ -283,6 +290,10 @@ def attack_plan(conn, wid, body):
     if body.attacker_id != ids[current['index']] or body.target_id not in ids:
         raise HTTPException(409, 'Select current attacker and combat target')
     target = sheet(conn, wid, body.target_id)
+    if body.attack_base_pool is not None:
+        check_hero(conn, wid, current, body.attacker_id, 'add_dice')
+    if body.reaction_base_pool is not None:
+        check_hero(conn, wid, current, body.target_id, 'add_dice')
     result = evaluate_attack(body.attack, body.reaction)
     if body.extra_damage > result['remaining_magnificent'] or (not result['success'] and body.extra_damage):
         raise HTTPException(422, 'Extra damage exceeds available magnificent successes')
@@ -307,6 +318,10 @@ def apply_attack(request: Request, wid: str, body: Attack):
     local_only(request)
     checked_uuid(body.request_id)
     proposed = {'operation': 'basic_attack', **body.model_dump()}
+    # Preserve replay of attacks recorded before Hero point integration.
+    for key in ('attack_base_pool', 'reaction_base_pool'):
+        if proposed[key] is None:
+            proposed.pop(key)
     try:
         with request.app.state.engine.begin() as conn:
             auth(conn, request, wid)
@@ -316,17 +331,98 @@ def apply_attack(request: Request, wid: str, body: Attack):
             current, target, result = attack_plan(conn, wid, body)
             if result['defeat_required'] != (body.defeat_condition is not None):
                 raise HTTPException(422, 'Confirm a defeat condition only when damage exceeds remaining health')
-            if result['damage']:
+            state = {k: v for k, v in current.items() if k != 'revision'}
+            if body.attack_base_pool is not None:
+                attacker = sheet(conn, wid, body.attacker_id)
+                values = {k: v for k, v in attacker.items() if k != 'revision'}
+                values['hero_points'] -= 1
+                save_sheet(conn, wid, body.attacker_id, Sheet.model_validate(values), attacker['revision'])
+                mark_hero(state, body.attacker_id, 'add_dice')
+            if result['damage'] or body.reaction_base_pool is not None:
                 values = {k: v for k, v in target.items() if k != 'revision'}
+                if body.reaction_base_pool is not None:
+                    values['hero_points'] -= 1
+                    mark_hero(state, body.target_id, 'add_dice')
                 values['hp'] = result['hp_after']
                 if body.defeat_condition and body.defeat_condition not in values['conditions']:
                     if len(values['conditions']) >= 12:
                         raise HTTPException(409, 'Condition limit reached')
                     values['conditions'].append(body.defeat_condition)
                 save_sheet(conn, wid, body.target_id, Sheet.model_validate(values), target['revision'])
-            state = {k: v for k, v in current.items() if k != 'revision'}
             save_combat(conn, wid, state, body.revision)
             return record(conn, wid, body, proposed, {**result, 'combat_id':state['id'],
                           'revision':body.revision+1, 'defeat_condition':body.defeat_condition})
+    except SQLAlchemyError:
+        raise HTTPException(503, 'Database unavailable; retry with same request id') from None
+
+
+def check_hero(conn, wid, current, aid, use):
+    if aid not in [p['actor_id'] for p in current['order']]:
+        raise HTTPException(422, 'Actor not in combat')
+    if actor(conn, wid, aid).kind != 'pc':
+        raise HTTPException(422, 'Hero points are for player characters')
+    profile = sheet(conn, wid, aid)
+    if profile is None or profile['hero_points'] < 1:
+        raise HTTPException(409, 'Insufficient Hero points')
+    if any(c.strip().casefold() == 'para baixo' for c in profile['conditions']):
+        raise HTTPException(409, 'Condition prevents Hero point expenditure')
+    if use in current.get('hero_uses', {}).get(aid, []):
+        raise HTTPException(409, 'Hero point use already spent this turn')
+    return profile
+
+
+def mark_hero(state, aid, use):
+    state.setdefault('hero_uses', {}).setdefault(aid, []).append(use)
+
+
+class HeroUse(ResolvedAction):
+    revision: int = Field(ge=1)
+    actor_id: Identifier
+    use: Literal['recover', 'activate']
+    ability_id: Identifier | None = None
+
+    @model_validator(mode='after')
+    def shape(self):
+        if (self.use == 'activate') != (self.ability_id is not None):
+            raise ValueError('Select the ability to activate')
+        return self
+
+
+@router.post(PATH + '/hero')
+def spend_hero(request: Request, wid: str, body: HeroUse):
+    local_only(request)
+    checked_uuid(body.request_id)
+    proposed = {'operation': 'hero_use', **body.model_dump()}
+    try:
+        with request.app.state.engine.begin() as conn:
+            auth(conn, request, wid)
+            replay = previous_event(conn, wid, body.request_id, proposed)
+            if replay is not None:
+                return reply(replay)
+            current = combat(conn, wid)
+            if not current or not current['active'] or current['revision'] != body.revision:
+                raise HTTPException(409, 'Combat inactive or revision changed')
+            profile = check_hero(conn, wid, current, body.actor_id, body.use)
+            values = {k:v for k,v in profile.items() if k != 'revision'}
+            ability = None
+            if body.use == 'recover':
+                if values['hp'] == values['max_hp']:
+                    raise HTTPException(409, 'Health already full')
+                values['hp'] = min(values['max_hp'], values['hp'] + 2)
+            else:
+                raw = conn.execute(text('SELECT definition FROM world_abilities WHERE world_id=:w AND actor_id=:a AND id=:i'),
+                                   {'w':wid,'a':body.actor_id,'i':body.ability_id}).scalar_one_or_none()
+                if raw is None:
+                    raise HTTPException(404, 'Ability not registered for actor')
+                # Costs and effects are descriptive. Master explicitly confirms
+                # this activation requires exactly one Hero point; no magic execution.
+                ability = json.loads(raw)['name']
+            values['hero_points'] -= 1
+            state = {k:v for k,v in current.items() if k != 'revision'}
+            mark_hero(state, body.actor_id, body.use)
+            save_sheet(conn, wid, body.actor_id, Sheet.model_validate(values), profile['revision'])
+            save_combat(conn, wid, state, body.revision)
+            return record(conn, wid, body, proposed, {'combat_id':state['id'],'revision':body.revision+1,
+                'hero_points':values['hero_points'],'hp':values['hp'],'ability':ability})
     except SQLAlchemyError:
         raise HTTPException(503, 'Database unavailable; retry with same request id') from None
