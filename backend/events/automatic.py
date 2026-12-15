@@ -1,5 +1,7 @@
 """One-shot, preauthorized event reactions to a completed guided action."""
 import json
+import re
+import unicodedata
 from typing import Annotated, Literal
 from uuid import UUID,uuid5
 
@@ -34,12 +36,21 @@ class Rule(BaseModel):
     category:Category
     outcome:Literal['success','failure','no_effect']
     actor_id:Identifier|None=None
+    contact_id:Identifier|None=None
+    opportunity_id:Identifier|None=None
+    attempt_phrases:list[Annotated[str,StringConstraints(strip_whitespace=True,min_length=2,max_length=100)]]=Field(default_factory=list,max_length=8)
     private_result:Line
     announcement:Announcement|None=None
     observations:list[Observation]=Field(default_factory=list,max_length=12)
 
     @model_validator(mode='after')
     def distinct(self):
+        if self.contact_id is not None and self.opportunity_id is not None:
+            raise ValueError('Choose contact or opportunity')
+        if any(not phrase_tokens(x) for x in self.attempt_phrases):
+            raise ValueError('Phrase requires words')
+        if len({phrase_tokens(x) for x in self.attempt_phrases})!=len(self.attempt_phrases):
+            raise ValueError('Duplicate phrase')
         if len({o.actor_id for o in self.observations})!=len(self.observations):
             raise ValueError('Duplicate observers')
         return self
@@ -63,6 +74,28 @@ def read_rules(conn,wid):
     return ([Rule.model_validate(x) for x in json.loads(row.definition)],row.revision) if row else ([],0)
 
 
+def phrase_tokens(value):
+    normalized=unicodedata.normalize('NFKD',value.casefold())
+    normalized=''.join(c for c in normalized if not unicodedata.combining(c))
+    return tuple(re.findall(r'[^\W_]+',normalized))
+
+def matches_action(rule,p):
+    if rule.contact_id is not None and (p.get('contact') or {}).get('id')!=rule.contact_id:
+        return False
+    if rule.opportunity_id is not None:
+        if (p.get('opportunity') or {}).get('id')!=rule.opportunity_id:
+            return False
+        if (p.get('effect') or {}).get('status')!='applied':
+            return False
+    if rule.attempt_phrases:
+        words=phrase_tokens(p['attempt'])
+        for phrase in rule.attempt_phrases:
+            tokens=phrase_tokens(phrase)
+            if any(words[i:i+len(tokens)]==tokens for i in range(len(words)-len(tokens)+1)):
+                return True
+        return False
+    return True
+
 def trigger(conn,wid,p):
     rules,_=read_rules(conn,wid)
     if not rules:
@@ -74,6 +107,8 @@ def trigger(conn,wid,p):
     # No cascades, no automatic execution outside the transaction.
     for rule in rules:
         if rule.category!=p['plan']['category'] or rule.outcome!=p['outcome'] or (rule.actor_id is not None and rule.actor_id!=p['actor_id']):
+            continue
+        if not matches_action(rule,p):
             continue
         event=get_event(conn,wid,rule.event_id)
         if blockers(event,minute,visit,states):
@@ -121,6 +156,8 @@ def edit(request:Request,wid:str,body:Edit):
                 get_event(conn,wid,rule.event_id)
                 if rule.actor_id is not None and actor(conn,wid,rule.actor_id).kind!='pc':
                     raise HTTPException(422,'Trigger actor must be a player')
+                if rule.contact_id is not None and actor(conn,wid,rule.contact_id).kind!='npc':
+                    raise HTTPException(422,'Trigger contact must be an NPC')
                 for observation in rule.observations:
                     actor(conn,wid,observation.actor_id)
             params={'w':wid,'r':revision,'d':json.dumps([r.model_dump() for r in body.rules],ensure_ascii=False)}

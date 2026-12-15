@@ -61,3 +61,38 @@ def test_conditional_events_one_shot_and_filtered_projection(tmp_path):
         events={e['id']:e for e in c.get(path,headers=h).json()['events']}
         assert events[first]['status']==events[second]['status']=='fired'
         assert c.get(w+'/automatic-events',headers=h).json()['revision']==1
+
+
+def test_specific_action_trigger_respects_phrase_and_npc(tmp_path):
+    from test_guided_npc import setup_contact
+    s=Settings(tmp_path/'specific.db');upgrade_database(s)
+    with client(s) as c:
+        h,v,w,op,lid=setup_contact(c)
+        eid=c.post(w+'/story-events',headers=h,json=cmd(title='PRIVATE_CLUE',private_plan='PRIVATE_PLAN')).json()['event_id']
+        rule=dict(event_id=eid,category='dialogue',outcome='no_effect',contact_id='merchant',attempt_phrases=['runa azul','símbolo de cristal'],private_result='PRIVATE_RESULT',announcement=dict(speaker='Narrador',narration='O mercador reconhece o símbolo.'),observations=[dict(actor_id='hero',description='O mercador reconhece a runa.')])
+        path=w+'/automatic-events'
+        assert c.put(path,headers=h,json=dict(revision=0,rules=[rule|{'contact_id':'hero'}],confirmed=True)).status_code==422
+        assert c.put(path,headers=h,json=dict(revision=0,rules=[rule|{'attempt_phrases':['RÚNA AZUL','runa azul']}],confirmed=True)).status_code==422
+        assert c.put(path,headers=h,json=dict(revision=0,rules=[rule],confirmed=True)).status_code==200
+        def conversation(line,contact=None):
+            d=c.get(OP,headers=op).json();rid=str(uuid4())
+            r=c.post(OP+'/attempt',headers=op,json=dict(revision=d['revision'],request_id=rid,actor_id='hero',attempt=line,npc_id=contact));assert r.status_code==200,r.text
+            r=c.post(OP+'/plan',headers=op,json=dict(revision=r.json()['revision'],request_id=rid,plan=dict(category='dialogue',instruction='Conversa',test=None)));assert r.status_code==200,r.text
+            r=c.post(OP+'/finish',headers=op,json=dict(revision=r.json()['revision'],request_id=rid,confirmed=True,narration=dict(speaker='Mercador' if contact else 'Narrador',narration='Uma conversa.')));assert r.status_code==200,r.text
+            return r.json()
+        for line,contact in [('Olá','merchant'),('runa azul',None),('runas azuis','merchant')]:
+            d=conversation(line,contact)
+            assert 'announcements' not in d['history'][-1]
+        d=conversation('Você conhece o SÍMBOLO DE CRISTAL?','merchant')
+        assert d['history'][-1]['announcements']==[rule['announcement']]
+        assert 'PRIVATE_' not in str(d)
+        assert 'O mercador reconhece a runa.' in c.get(w+'/knowledge/hero',headers=h).json()['observations']
+        assert 'announcements' not in conversation('runa azul','merchant')['history'][-1]
+
+def test_applied_opportunity_gate_rejects_failed_or_unrelated_action(tmp_path):
+    from backend.events.automatic import Rule,matches_action
+    rule=Rule(event_id='event',category='commerce',outcome='success',opportunity_id='offer',private_result='Resultado')
+    assert not matches_action(rule,{'attempt':'Compra','opportunity':{'id':'other'},'effect':{'status':'applied'}})
+    assert not matches_action(rule,{'attempt':'Compra','opportunity':{'id':'offer'},'effect':{'status':'blocked'}})
+    assert not matches_action(rule,{'attempt':'Compra','opportunity':{'id':'offer'}})
+    assert matches_action(rule,{'attempt':'Compra','opportunity':{'id':'offer'},'effect':{'status':'applied'}})
