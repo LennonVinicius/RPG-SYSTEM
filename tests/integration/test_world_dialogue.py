@@ -158,3 +158,20 @@ def test_relevant_older_memory_is_recalled_without_hidden_events(tmp_path):
         assert recall(w,'merchant',v).status_code==401
     with client(s) as c:
         assert recall(w,'merchant').json()==before
+
+
+def test_recall_does_not_disclose_global_sequence_gaps(tmp_path):
+    s=Settings(tmp_path/'recall-gaps.db');upgrade_database(s)
+    with client(s) as c:
+        h,_=auth(c);a=new(c,h);b=new(c,h)
+        theft(c,h,b,['witness'])
+        for world in (a,b):
+            for i in range(8):
+                line='Cristal âmbar' if i==0 else 'Saudação '+str(i)
+                data=c.post(world+'/actors/merchant/dialogue-context',headers=h,json=turn()|{'player_line':line}).json()
+                assert c.post(world+'/actors/merchant/dialogue',headers=h,json=confirm_body(data['context_token'],player_line=line,line='Resposta '+str(i))).status_code==200
+        def recall(w):
+            return json.loads(c.post(w+'/actors/merchant/dialogue-context',headers=h,json=turn()|{'player_line':'Cristal âmbar'}).json()['messages'][1]['content'])
+        x,y=recall(a),recall(b)
+        assert x==y
+        assert x['lembrancas_relevantes'] and set(x['lembrancas_relevantes'][0])=={'relato'}

@@ -21,7 +21,7 @@ from backend.laboratory.actor import NPCReply, check_reply
 from backend.world.sandbox import BASE, Identifier, ResolvedAction, actor, world, checked_uuid, previous_event, append_event
 
 router = APIRouter()
-PROMPT = Path(__file__).resolve().parents[1] / 'intelligence/prompts/npc_actor/v007.txt'
+PROMPT = Path(__file__).resolve().parents[1] / 'intelligence/prompts/npc_actor/v008.txt'
 PATH = BASE + '/{wid}/actors/{aid}'
 
 
@@ -93,7 +93,7 @@ def context(conn, wid, aid, body):
     messages = [{'role': 'system', 'content': PROMPT.read_text(encoding='utf-8').strip()},
                 {'role': 'user', 'content': json.dumps(data, ensure_ascii=False)}]
     token = hashlib.sha256(json.dumps([wid, aid, speaker.id, template, profile['revision'], social['revision'], emotion['revision'], need_state['revision'], messages], ensure_ascii=False).encode()).hexdigest()
-    return {'prompt_version': 'npc_actor/v007', 'context_token': token, 'messages': messages}, {**profile, 'id': aid}
+    return {'prompt_version': 'npc_actor/v008', 'context_token': token, 'messages': messages}, {**profile, 'id': aid}
 
 
 @router.get('/studio/world-dialogue', include_in_schema=False)

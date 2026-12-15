@@ -151,6 +151,22 @@ def history(conn,wid):
             for r in rows for d in [json.loads(r.payload)]][::-1]
 
 
+def initiative_history(conn,wid,actors):
+    # Only statements perceived by every currently authorized player.
+    # Never expose the rule, NPC needs, event sequence or private conditions.
+    rows=conn.execute(text("SELECT request_id,payload FROM world_events WHERE world_id=:w AND json_extract(payload,'$.kind')='npc_initiative' ORDER BY sequence DESC LIMIT 50"),{'w':wid})
+    result=[]
+    for row in rows:
+        heard=set(conn.execute(text('SELECT actor_id FROM world_perceptions WHERE world_id=:w AND request_id=:r'),{'w':wid,'r':row.request_id}).scalars())
+        if not set(actors)<=heard:
+            continue
+        value=json.loads(row.payload)['result']
+        result.append({'speaker':value['speaker'],'line':value['line']})
+        if len(result)>=12:
+            break
+    return result[::-1]
+
+
 def public(conn,row):
     cfg=config(row)
     return {'revision':row['revision'],'context':cfg.context,'actors':[{'id':aid,'name':actor(conn,row['world_id'],aid).name} for aid in cfg.actors],
@@ -163,7 +179,7 @@ def public(conn,row):
             'contacts':contacts(conn,row['world_id'],cfg.contacts),
             'initiatives':initiatives.options(conn,row['world_id'],cfg,row['revision']) if not pending(row) else [],
             'exploration':exploration_view(conn,row['world_id'],cfg.exploration,cfg.actors),
-            'pending':pending(row),'history':history(conn,row['world_id'])}
+            'pending':pending(row),'initiative_history':initiative_history(conn,row['world_id'],cfg.actors),'history':history(conn,row['world_id'])}
 
 
 def checked(row,body,phase):

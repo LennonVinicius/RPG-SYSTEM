@@ -39,4 +39,4 @@ def retrieve(conn, wid, aid, player_line):
         recalled.append({'sequencia': sequence, 'relato': excerpt})
         seen.add(excerpt)
         remaining -= len(excerpt)
-    return recent, sorted(recalled, key=lambda x: x['sequencia'])
+    return recent, [{'relato':x['relato']} for x in sorted(recalled, key=lambda x: x['sequencia'])]

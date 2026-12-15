@@ -24,12 +24,14 @@ def test_initiative_opt_in_revealed_only_and_idempotent(tmp_path):
         result=c.post(OP+'/initiative',headers=op,json=body)
         assert result.status_code==200,result.text
         assert result.json()['initiatives']==[]
+        assert result.json()['initiative_history']==[{'speaker':option['speaker'],'line':option['line']}]
         assert c.post(OP+'/initiative',headers=op,json=body).json()==result.json()
         assert c.get(w+'/actors/merchant/needs',headers=h).json()['needs']['hunger']==24
         assert option['line'] in str(c.get(w+'/knowledge/merchant',headers=h).json())
         assert option['line'] not in str(c.get(w+'/knowledge/witness',headers=h).json())
     with client(s) as c:
         assert c.get(OP,headers=op).json()['initiatives']==[]
+        assert c.get(OP,headers=op).json()['initiative_history']==[{'speaker':option['speaker'],'line':option['line']}]
 
 
 def test_pending_action_suppresses_initiatives(tmp_path):
