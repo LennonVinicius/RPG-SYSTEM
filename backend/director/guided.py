@@ -21,6 +21,7 @@ from backend.director.combat_access import CombatAccess, validate_access
 from backend.director.private_cues import eligible_cues, choose_cue, cue_signature
 from backend.director.guided_dialogue import Contact, validate_contacts, contacts, npc_context, npc_suggestion, heard_dialogue
 from backend.events.automatic import trigger
+from backend.combat.tracker import sheet
 
 router=APIRouter()
 ADMIN='/api/v1/director/guided'
@@ -42,6 +43,7 @@ class Config(Strict):
     display_mode:Literal['tv_projector','printed_tablet','projector_only']='tv_projector'
     combat_access:CombatAccess|None=None
     contacts:list[Contact]=Field(default_factory=list,max_length=40)
+    master_mode:Literal['manual','local']='manual'
 
 
 class Configure(Config):
@@ -147,6 +149,7 @@ def public(conn,row):
     return {'revision':row['revision'],'context':cfg.context,'actors':[{'id':aid,'name':actor(conn,row['world_id'],aid).name} for aid in cfg.actors],
             'opportunities':[public_opportunity(x) for x in cfg.opportunities]+[x['public'] for x in movement_options(conn,row['world_id'],cfg.exploration,cfg.actors)],
             'display_mode':cfg.display_mode,
+            'master_mode':cfg.master_mode,
             'contacts':contacts(conn,row['world_id'],cfg.contacts),
             'exploration':exploration_view(conn,row['world_id'],cfg.exploration,cfg.actors),
             'pending':pending(row),'history':history(conn,row['world_id'])}
@@ -421,14 +424,20 @@ def prompt(request:Request):
         return reply({'messages':messages,'response_schema':cls.model_json_schema()})
 
 
-@router.post(OP+'/generate')
-def generate(request:Request,body:Generate):
+def run_generation(request,body,automatic=False):
     with request.app.state.engine.connect() as conn:
         row=bound(conn,request);p=pending(row)
         if not p or p['phase'] not in ('plan','narrate'):
             raise HTTPException(409,'No AI step available')
         checked(row,body,p['phase'])
         phase=p['phase'];cls,messages=prompt_for(conn,row)
+        wid=row['world_id']
+        if automatic and config(row).master_mode!='local':
+            raise HTTPException(403,'Local master mode not enabled')
+        original_messages=messages
+        attributes=auto_attributes(conn,wid,p) if automatic and phase=='plan' else None
+        if attributes is not None:
+            messages=auto_prompt(messages,attributes,p)
         npc_data,npc_profile=npc_context(conn,row['world_id'],config(row).contacts,p) if phase=='narrate' and p.get('contact') else (None,None)
         candidates=eligible_cues(conn,row['world_id'],p) if phase=='narrate' and npc_data is None else []
         signature=cue_signature(candidates)
@@ -444,17 +453,69 @@ def generate(request:Request,body:Generate):
         raise HTTPException(503,exc.code) from None
     except ValidationError:
         raise HTTPException(502,'Invalid AI suggestion; action remains pending') from None
-    # Generation is a proposal only. Operator explicitly accepts it; no mutation here.
-    with request.app.state.engine.connect() as conn:
+    # Revalidate and commit in the same transaction for automatic mode.
+    with request.app.state.engine.begin() as conn:
         latest=bound(conn,request)
+        if latest['world_id']!=wid:
+            raise HTTPException(409,'Campaign changed')
         current=checked(latest,body,phase)
+        if automatic and (config(latest).master_mode!='local' or prompt_for(conn,latest)[1]!=original_messages):
+            raise HTTPException(409,'Narrative context changed; refresh')
         if npc_data is not None:
             fresh,_=npc_context(conn,latest['world_id'],config(latest).contacts,current)
             if fresh['context_token']!=npc_data['context_token']:
                 raise HTTPException(409,'NPC memory changed; generate again')
         elif phase=='narrate' and cue_signature(eligible_cues(conn,latest['world_id'],current))!=signature:
             raise HTTPException(409,'Narrative context changed; refresh')
+        if automatic:
+            if phase=='plan':
+                if auto_attributes(conn,wid,current)!=attributes:
+                    raise HTTPException(409,'Character attributes changed; refresh')
+                validate_auto_plan(current,suggestion,attributes)
+                return reply(set_plan(conn,latest,body,suggestion))
+            finish=Finish(revision=body.revision,request_id=body.request_id,narration=suggestion,confirmed=True,
+                          npc_context_token=npc_data['context_token'] if npc_data else None)
+            return reply(finish_action(conn,latest,finish,suggestion))
     result={'phase':phase,'suggestion':suggestion.model_dump(),'revision':body.revision,'request_id':body.request_id}
     if npc_data is not None:
         result['npc_context_token']=npc_data['context_token']
     return reply(result)
+
+
+def auto_attributes(conn,wid,p):
+    s=sheet(conn,wid,p['actor_id'])
+    return s['attributes'] if s else {}
+
+
+def auto_prompt(messages,attributes,p):
+    instruction=('Modo mestre local: para testes automáticos, escolha pool igual a um atributo positivo informado, '
+                 'threshold=4 e difficulty de 0 a 5. Sem bônus de proezas automáticos. '
+                 'Se a ação exigir combate, magia ou efeito não suportado, encaminhe à arbitragem manual, '
+                 'não invente resolução. Para contatos comuns use dialogue/test=null. '
+                 'Não solicite teste para compra/presente ou deslocamento autorizado sem obstáculo narrativo.')
+    data=json.loads(messages[1]['content'])
+    data['atributos_autorizados']=attributes
+    return [{'role':'system','content':messages[0]['content']+' '+instruction},
+            {'role':'user','content':encode(data)}]
+
+
+def validate_auto_plan(p,plan,attributes):
+    # Conservative first implementation: complex rules go through existing
+    # combat/manual adjudication. No unsupported mechanical action is committed.
+    if plan.category in ('attack','magic','social','theft','commerce','movement') and not p.get('opportunity'):
+        raise HTTPException(422,'Action needs manual adjudication or an authorized interaction')
+    if plan.test and (plan.test.pool not in attributes.values() or plan.test.threshold!=4 or plan.test.difficulty>5):
+        raise HTTPException(422,'Test outside automatic policy; use manual adjudication')
+
+
+@router.post(OP+'/generate')
+def generate(request:Request,body:Generate):
+    return run_generation(request,body)
+
+
+@router.post(OP+'/advance-ai')
+def advance_ai(request:Request,body:Generate):
+    try:
+        return run_generation(request,body,automatic=True)
+    except SQLAlchemyError:
+        raise HTTPException(503,'Database unavailable; refresh before continuing') from None
