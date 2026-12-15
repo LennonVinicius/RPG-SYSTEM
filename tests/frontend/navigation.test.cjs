@@ -43,3 +43,9 @@ test('guided contact editor exposes private controls',()=>{
  const html=fs.readFileSync(path.join(root,'guided-admin.html'),'utf8'),js=fs.readFileSync(path.join(root,'guided.js'),'utf8');
  for(const id of ['contact-list','contact-npc','contact-location','contact-schedule','contact-add','contacts']){assert.ok(html.includes('id="'+id+'"'),id);assert.ok(js.includes("'"+id+"'"),id);}
 });
+
+
+test('guided interaction editor has required fields and explicit witness selection',()=>{
+ const html=fs.readFileSync(path.join(root,'guided-admin.html'),'utf8'),js=fs.readFileSync(path.join(root,'guided.js'),'utf8');
+ for(const id of ['interaction-list','interaction-actor','interaction-kind','interaction-other','interaction-item','interaction-label','interaction-quantity','interaction-price','interaction-price-row','interaction-total','interaction-witnesses','interaction-add','opportunities']){assert.ok(html.includes('id="'+id+'"'),id);assert.ok(js.includes("'"+id+"'"),id);}
+});
