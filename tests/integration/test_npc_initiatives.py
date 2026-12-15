@@ -57,9 +57,9 @@ def test_npc_ai_selects_own_eligible_alternative_or_silence(tmp_path,monkeypatch
         h,v,w,op,lid=setup_contact(c)
         for aid in ('merchant','witness'):
             assert c.post(w+'/actors/'+aid+'/needs',headers=h,json=cmd(revision=0,expected_minute=480,operation='enable')).status_code==200
-        assert c.post(w+'/clock/advance',headers=h,json=cmd(revision=0,minutes=1800)).status_code==200
         cfg=c.get(BASE+'/guided/'+w.rsplit('/',1)[1],headers=h).json()['configuration']
         assert c.put(BASE+'/guided',headers=h,json=cfg|dict(world_id=w.rsplit('/',1)[1],confirmed=True,npc_initiatives=True,npc_daily_mode='manual')).status_code==200
+        assert c.post(w+'/clock/advance',headers=h,json=cmd(revision=0,minutes=1800)).status_code==200
         d=c.get(OP,headers=op).json()
         query=dict(revision=d['revision'],model='qwen3:1.7b')
         def model(name,messages,schema):
@@ -95,9 +95,9 @@ def test_confirm_announced_rest_changes_need_once(tmp_path,monkeypatch):
     with client(s) as c:
         h,v,w,op,lid=setup_contact(c)
         assert c.post(w+'/actors/merchant/needs',headers=h,json=cmd(revision=0,expected_minute=480,operation='enable')).status_code==200
-        assert c.post(w+'/clock/advance',headers=h,json=cmd(revision=0,minutes=1800)).status_code==200
         cfg=c.get(BASE+'/guided/'+w.rsplit('/',1)[1],headers=h).json()['configuration']
         assert c.put(BASE+'/guided',headers=h,json=cfg|dict(world_id=w.rsplit('/',1)[1],confirmed=True,npc_initiatives=True,npc_daily_mode='manual')).status_code==200
+        assert c.post(w+'/clock/advance',headers=h,json=cmd(revision=0,minutes=1800)).status_code==200
         d=c.get(OP,headers=op).json()
         assert d['npc_rest']==[]
         import json

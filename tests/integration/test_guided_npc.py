@@ -42,7 +42,13 @@ def test_npc_knowledge_only_and_dialogue_persists(tmp_path,monkeypatch):
         assert c.post(w+'/transfer',headers=h,json=cmd(kind='theft',source='merchant',destination='hero',item='coin',quantity=30,success=True,witnesses=['witness'])).status_code==200
         rid,d=begin(c,op)
         prompt=c.get(OP+'/prompt',headers=op).text
-        assert 'observacoes_recentes' not in prompt and 'crencas_iniciais' not in prompt
+        # Public master prompt may include the acting PC's perceptions.
+        # NPC-specific knowledge belongs only in the local NPC model context.
+        public=json.loads(json.loads(prompt)['messages'][1]['content'])
+        assert 'crencas_iniciais' not in public and 'perfil' not in public
+        assert 'witness' not in prompt
+        assert 'Acredita possuir 100 moedas' not in prompt
+        assert 'observacoes_recentes' in public
         def fake(model,messages,schema):
             data=json.loads(messages[1]['content'])
             assert data['npc_id']=='merchant' and data['observacoes_recentes']==[]
