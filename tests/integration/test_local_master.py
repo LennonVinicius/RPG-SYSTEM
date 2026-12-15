@@ -118,3 +118,32 @@ def test_routine_never_bypasses_free_action_or_theft(tmp_path):
         assert d['routine_plan_available'] is False
         assert c.post(OP+'/routine-plan',headers=op,json=dict(revision=d['revision'],request_id=d['pending']['request_id'],confirmed=True)).status_code==422
         assert stock(c,h,w,'merchant','map')==1
+
+
+def test_model_suggests_only_authorized_interaction_without_effect(tmp_path,monkeypatch):
+    from test_guided_effects import option,stock
+    s=Settings(tmp_path/'intent.db');upgrade_database(s)
+    with client(s) as c:
+        h,v,w,op=init(c,'manual')
+        cfg=c.get(BASE+'/guided/'+w.rsplit('/',1)[1],headers=h).json()['configuration']
+        assert c.put(BASE+'/guided',headers=h,json=cfg|dict(world_id=w.rsplit('/',1)[1],confirmed=True,opportunities=[option('purchase',unit_price=5)])).status_code==200
+        d=c.get(OP,headers=op).json()
+        body=dict(revision=d['revision'],actor_id='hero',attempt='Compro o mapa',model='qwen3:1.7b')
+        def model(name,messages,schema):
+            assert 'Interagir com mapa' in str(messages)
+            assert 'counterparty_id' not in str(messages)
+            assert 'item_id' not in str(messages)
+            return '{"kind":"opportunity","option_id":"offer"}',{}
+        monkeypatch.setattr(ollama,'generate',model)
+        assert c.post(OP+'/suggest-interaction',headers=v,json=body).status_code==401
+        r=c.post(OP+'/suggest-interaction',headers=op,json=body)
+        assert r.status_code==200,r.text
+        assert r.json()['suggestion']['option_id']=='offer'
+        assert c.get(OP,headers=op).json()==d
+        assert stock(c,h,w,'hero','coin')==20
+        monkeypatch.setattr(ollama,'generate',lambda *args: ('{"kind":"opportunity","option_id":"invented"}',{}))
+        assert c.post(OP+'/suggest-interaction',headers=op,json=body).status_code==502
+        monkeypatch.setattr(ollama,'generate',lambda *args: ('{"kind":"free","option_id":null}',{}))
+        assert c.post(OP+'/suggest-interaction',headers=op,json=body).json()['suggestion']['kind']=='free'
+        assert c.get(OP,headers=op).json()==d
+        assert c.post(OP+'/suggest-interaction',headers=op,json=body|{'actor_id':'merchant'}).status_code==403

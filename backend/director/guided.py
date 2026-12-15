@@ -24,7 +24,7 @@ from backend.events.automatic import trigger
 from backend.combat.tracker import sheet
 from backend.director.travel import Route, validate_routes, travel_options, current_location, Travel, travel_core
 from backend.world.sandbox import previous_event
-from backend.director import initiatives, contextual_initiatives, encounters
+from backend.director import initiatives, contextual_initiatives, encounters, intent_selection
 
 router=APIRouter()
 ADMIN='/api/v1/director/guided'
@@ -310,6 +310,41 @@ def send_map(request:Request,body:MapDispatch):
             return reply(publish_map(conn,row,cfg.exploration,cfg.actors,body.token,body.target))
     except SQLAlchemyError:
         raise HTTPException(503,'Database unavailable; refresh map') from None
+
+
+def intent_context(conn,row,body):
+    cfg=config(row)
+    if row['revision']!=body.revision or pending(row):
+        raise HTTPException(409,'Action changed or pending')
+    if body.actor_id not in cfg.actors:
+        raise HTTPException(403,'Actor not authorized')
+    wid=row['world_id']
+    choices=contacts(conn,wid,cfg.contacts)
+    opportunities=[public_opportunity(o) for o in cfg.opportunities if o.actor_id==body.actor_id]
+    opportunities.extend(m['public'] for m in movement_options(conn,wid,cfg.exploration,[body.actor_id]))
+    return choices,opportunities
+
+
+@router.post(OP+'/suggest-interaction')
+def suggest_interaction(request:Request,body:intent_selection.Query):
+    with request.app.state.engine.connect() as conn:
+        row=bound(conn,request)
+        wid=row['world_id']
+        choices,options=intent_context(conn,row,body)
+    if not choices and not options:
+        return reply({'suggestion':{'kind':'free','option_id':None,'label':'Ação livre — arbitragem necessária'}})
+    try:
+        raw,_=ollama.generate(body.model,intent_selection.messages(body.attempt,choices,options),intent_selection.Selection.model_json_schema())
+        selected=intent_selection.Selection.model_validate_json(raw)
+    except ollama.ModelError as exc:
+        raise HTTPException(503,exc.code) from None
+    except ValidationError:
+        raise HTTPException(502,'Invalid interaction suggestion') from None
+    with request.app.state.engine.connect() as conn:
+        row=bound(conn,request)
+        if row['world_id']!=wid or intent_context(conn,row,body)!=(choices,options):
+            raise HTTPException(409,'Available interactions changed; refresh')
+        return reply({'suggestion':intent_selection.validate(selected,choices,options)})
 
 
 @router.post(OP+'/attempt')
