@@ -5,7 +5,7 @@ from sqlalchemy import text
 from backend.inventory.equipment import Ability
 from fastapi import HTTPException
 from backend.combat.tracker import Label
-from backend.world.sandbox import Identifier, Short, actor
+from backend.world.sandbox import Identifier, Short, actor, item_name
 
 
 class HealingTest(BaseModel):
@@ -64,6 +64,15 @@ class Transformation(BaseModel):
     hero_cost:Literal[0,1]=0
 
 
+class MovementAbility(BaseModel):
+    model_config=ConfigDict(extra='forbid',strict=True)
+    actor_id:Identifier
+    ability_id:Identifier
+    range_areas:int=Field(default=1,ge=1,le=3)
+    required_equipment:Identifier|None=None
+    combine_attack:bool=False
+
+
 class CombatAccess(BaseModel):
     model_config=ConfigDict(extra='forbid',strict=True)
     npcs:list[Identifier]=Field(default_factory=list,max_length=20)
@@ -72,6 +81,7 @@ class CombatAccess(BaseModel):
     conditions:list[ConditionAbility]=Field(default_factory=list,max_length=30)
     offensive:list[OffensiveAbility]=Field(default_factory=list,max_length=30)
     transformations:list[Transformation]=Field(default_factory=list,max_length=12)
+    movement:list[MovementAbility]=Field(default_factory=list,max_length=30)
 
 
 def validate_access(conn,wid,cfg,players=()):
@@ -98,3 +108,17 @@ def validate_access(conn,wid,cfg,players=()):
     for rule in cfg.transformations:
         if rule.actor_id not in players or actor(conn,wid,rule.actor_id).kind!='pc':
             raise HTTPException(422,'Transformation requires an authorized player')
+
+    if len({(r.actor_id,r.ability_id) for r in cfg.movement})!=len(cfg.movement):
+        raise HTTPException(422,'Duplicate movement authorization')
+    for rule in cfg.movement:
+        key=(rule.actor_id,rule.ability_id)
+        if rule.actor_id not in players or actor(conn,wid,rule.actor_id).kind!='pc':
+            raise HTTPException(422,'Movement requires an authorized player')
+        get_ability(conn,wid,*key)
+        if key in {(r.actor_id,r.ability_id) for r in [*cfg.healing,*cfg.conditions]}:
+            raise HTTPException(422,'Movement conflicts with another effect')
+        if rule.combine_attack != (key in {(r.actor_id,r.ability_id) for r in cfg.offensive}):
+            raise HTTPException(422,'Combined movement requires a matching offensive authorization')
+        if rule.required_equipment is not None:
+            item_name(conn,wid,rule.required_equipment)

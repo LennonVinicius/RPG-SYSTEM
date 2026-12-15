@@ -14,6 +14,7 @@ from backend.world.sandbox import Identifier
 from backend.rules.dice import Roll, evaluate
 from backend.combat.tracker import Sheet, save_sheet, check_hero, mark_hero, restore_form
 from backend.director.combat_access import get_ability
+from backend.director import combat_movement
 
 router=APIRouter()
 PATH='/api/v1/operator/combat'
@@ -21,6 +22,12 @@ PATH='/api/v1/operator/combat'
 
 class Attack(ResolvedAction, AttackInput):
     ability_id:Identifier|None=None
+    movement_id:str|None=Field(default=None,pattern=r'^[a-f0-9]{64}$')
+
+
+class SpecialMove(ResolvedAction):
+    revision:int=Field(ge=1)
+    movement_id:str=Field(pattern=r'^[a-f0-9]{64}$')
 
 
 class Advance(ResolvedAction):
@@ -114,7 +121,21 @@ def offensive_options(conn,wid,cfg,state):
     targets=[p['actor_id'] for p in state['order'] if p['actor_id'] in cfg.combat_access.npcs]
     if not targets:
         return []
-    return [{'id':r.ability_id,'name':get_ability(conn,wid,aid,r.ability_id).name,'test':r.test.model_dump(),'targets':targets} for r in cfg.combat_access.offensive if r.actor_id==aid]
+    combined={r.ability_id for r in cfg.combat_access.movement if r.actor_id==aid and r.combine_attack}
+    moves=combat_movement.candidates(conn,wid,cfg,state) if combined else []
+    options=[]
+    for r in cfg.combat_access.offensive:
+        if r.actor_id!=aid:
+            continue
+        option={'id':r.ability_id,'name':get_ability(conn,wid,aid,r.ability_id).name,'test':r.test.model_dump(),'targets':targets}
+        if r.ability_id in combined:
+            choices=[{**m,'targets':ts} for m,_,ts in moves if m['ability_id']==r.ability_id and ts]
+            if not choices:
+                continue
+            option['movement']=choices
+            option['targets']=[t for t in targets if any(t in m['targets'] for m in choices)]
+        options.append(option)
+    return options
 
 
 def form_options(conn,wid,cfg,state):
@@ -140,7 +161,7 @@ def form_options(conn,wid,cfg,state):
 def view(conn,row,cfg):
     wid=row['world_id'];state=combat(conn,wid)
     if not state or not state['active']:
-        return {'active':False,'participants':[],'turn':None,'revision':None,'round':None,'blocked':False,'hero_options':[],'offensive_options':[],'form_options':[]}
+        return {'active':False,'participants':[],'turn':None,'revision':None,'round':None,'blocked':False,'hero_options':[],'offensive_options':[],'form_options':[],'movement_options':[]}
     visible=allowed(cfg);participants=[]
     for p in state['order']:
         aid=p['actor_id']
@@ -157,7 +178,7 @@ def view(conn,row,cfg):
     aid=state['order'][state['index']]['actor_id']
     return {'active':True,'participants':participants,'turn':aid if aid in visible else None,
             'revision':state['revision'],'round':state['round'],'blocked':bool(pending(row)),
-            'hero_options':hero_options(conn,wid,cfg,state),'offensive_options':offensive_options(conn,wid,cfg,state),'form_options':form_options(conn,wid,cfg,state)}
+            'hero_options':hero_options(conn,wid,cfg,state),'offensive_options':offensive_options(conn,wid,cfg,state),'form_options':form_options(conn,wid,cfg,state),'movement_options':[m for m,_,_ in combat_movement.candidates(conn,wid,cfg,state)]}
 
 
 @router.get('/operator/combat',include_in_schema=False)
@@ -178,7 +199,10 @@ def read(request:Request):
 
 
 def public_result(result,replayed=False):
-    return {k:result[k] for k in ('success','damage','defeat_required','remaining_magnificent','revision')}|{'replayed':replayed}
+    public={k:result[k] for k in ('success','damage','defeat_required','remaining_magnificent','revision')}|{'replayed':replayed}
+    if 'movement' in result:
+        public['movement']=result['movement']
+    return public
 
 
 def handoff(conn,row,cfg,line,title='Resultado do ataque'):
@@ -196,6 +220,10 @@ def attack(request:Request,body:Attack):
     proposed={'operation':'guided_basic_attack',**body.model_dump()}
     if body.ability_id is None:
         proposed.pop('ability_id')
+    if body.movement_id is None:
+        proposed.pop('movement_id')
+    elif body.ability_id is None:
+        raise HTTPException(422,'Movement requires approved combined ability')
     try:
         with request.app.state.engine.begin() as conn:
             row,cfg=access(conn,request,True);wid=row['world_id']
@@ -205,6 +233,7 @@ def attack(request:Request,body:Attack):
             if replay is not None:
                 return reply(public_result(replay,True))
             ability=None
+            move=None
             if body.ability_id is not None:
                 state=combat(conn,wid)
                 if not state or not state['active'] or state['revision']!=body.revision:
@@ -217,9 +246,19 @@ def attack(request:Request,body:Attack):
                 base=body.attack_base_pool if body.attack_base_pool is not None else body.attack.pool
                 if {'pool':base,'difficulty':body.attack.difficulty,'threshold':body.attack.threshold}!=ability['test']:
                     raise HTTPException(422,'Roll must match approved ability test')
+                if 'movement' in ability:
+                    if body.movement_id is None:
+                        raise HTTPException(422,'Confirm destination for combined ability')
+                    move=combat_movement.resolve(conn,wid,cfg,state,body.movement_id,body.ability_id,body.target_id)
+                elif body.movement_id is not None:
+                    raise HTTPException(422,'Ability has no combined movement')
             result=apply_attack_core(conn,wid,body,cfg.combat_access.defeat_condition,automatic=True,activate=ability is not None)
+            if move is not None:
+                result['movement']=combat_movement.apply(conn,wid,cfg,move)
             a=actor(conn,wid,body.attacker_id).name;b=actor(conn,wid,body.target_id).name
             line=(f'{a} usou {ability["name"]} contra {b}. ' if ability else f'{a} atacou {b}. ')+(f'Acertou e causou {result["damage"]} de dano.' if result['success'] else 'O ataque falhou.')
+            if move is not None:
+                line+=f' Deslocamento para {result["movement"]["label"]} confirmado.'
             if result['defeat_required']:
                 line+=' O alvo foi derrotado.'
             line=line[:500]
@@ -391,5 +430,39 @@ def change_form(request:Request,body:FormChange):
             recorded=append_event(conn,wid,body.request_id,{'kind':'combat','request':proposed,'result':result},{aid:line})
             handoff(conn,row,cfg,line,'Transformação')
             return reply(recorded)
+    except SQLAlchemyError:
+        raise HTTPException(503,'Database unavailable; retry same request id') from None
+
+
+@router.post(PATH+'/special-move')
+def special_move(request:Request,body:SpecialMove):
+    checked_uuid(body.request_id)
+    proposed={'operation':'guided_special_move',**body.model_dump()}
+    try:
+        with request.app.state.engine.begin() as conn:
+            row,cfg=access(conn,request,True);wid=row['world_id']
+            replay=previous_event(conn,wid,body.request_id,proposed)
+            if replay is not None:
+                if replay['actor_id'] not in cfg.actors:
+                    raise HTTPException(403,'Actor not authorized')
+                return reply(replay)
+            current=combat(conn,wid)
+            if not current or not current['active'] or current['revision']!=body.revision:
+                raise HTTPException(409,'Combat changed')
+            choice=combat_movement.resolve(conn,wid,cfg,current,body.movement_id)
+            public=choice[0];aid=public['actor_id']
+            profile=check_hero(conn,wid,current,aid,'activate')
+            values={k:v for k,v in profile.items() if k!='revision'}
+            values['hero_points']-=1
+            state={k:v for k,v in current.items() if k!='revision'}
+            mark_hero(state,aid,'activate')
+            movement=combat_movement.apply(conn,wid,cfg,choice)
+            save_sheet(conn,wid,aid,Sheet.model_validate(values),profile['revision'])
+            save_combat(conn,wid,state,body.revision)
+            line=(f'{actor(conn,wid,aid).name} usou {public["name"]} e chegou a {movement["label"]}.')[:500]
+            result={'actor_id':aid,'revision':body.revision+1,'hero_points':values['hero_points'],'movement':movement,'line':line}
+            record=append_event(conn,wid,body.request_id,{'kind':'combat','request':proposed,'result':result},{aid:line})
+            handoff(conn,row,cfg,line,'Deslocamento especial')
+            return reply(record)
     except SQLAlchemyError:
         raise HTTPException(503,'Database unavailable; retry same request id') from None
