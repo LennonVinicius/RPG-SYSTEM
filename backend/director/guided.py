@@ -101,12 +101,8 @@ class Narration(Strict):
     narration:Line
 
 
-class NpcNarration(Narration):
-    expression:Short|None=None
-
-
 class Finish(Step):
-    narration:NpcNarration
+    narration:Narration
     confirmed:Literal[True]
     npc_context_token:str|None=Field(default=None,pattern=r'^[a-f0-9]{64}$')
 
@@ -680,7 +676,7 @@ def roll(request:Request,body:Physical):
 def finish_action(conn,row,body,narration):
     p=checked(row,body,'narrate')
     wid=row['world_id']
-    result={'actor':p['actor'],'outcome':p['outcome'],'narration':narration.model_dump(exclude_none=True)}
+    result={'actor':p['actor'],'outcome':p['outcome'],'narration':narration.model_dump()}
     if p.get('calculation') is not None:
         result['roll']=p['calculation']
     if p.get('effect') is not None:
@@ -690,23 +686,21 @@ def finish_action(conn,row,body,narration):
     # No automatic knowledge for NPCs and no unvalidated structured effects.
     observers={p['actor_id']:narration.narration}
     if p.get('contact'):
-        data,profile=npc_context(conn,wid,config(row).contacts,p)
-        if getattr(narration,'expression',None) is not None and narration.expression not in profile['expressions']:
-            raise HTTPException(422,'Unknown NPC expression')
+        data,_=npc_context(conn,wid,config(row).contacts,p)
         if body.npc_context_token is not None and body.npc_context_token!=data['context_token']:
             raise HTTPException(409,'NPC memory changed; generate again')
         if narration.speaker!=p['contact']['name']:
             raise HTTPException(422,'Narration speaker must match selected NPC')
         observers=heard_dialogue(p,narration.narration)
-    elif body.npc_context_token is not None or getattr(narration,'expression',None) is not None:
-        raise HTTPException(422,'NPC token or expression requires a conversation')
+    elif body.npc_context_token is not None:
+        raise HTTPException(422,'NPC token requires a conversation')
     announcement=trigger(conn,wid,p)
     if announcement:
         result['announcements']=[announcement]
     append_event(conn,wid,body.request_id,payload,observers)
     compound_queue.finish(conn,wid,body.request_id,p['outcome'])
     cfg=config(row)
-    visual=contextual_art.select(conn,wid,cfg.visual_rules,p['contact']['id'] if p.get('contact') else None,getattr(narration,'expression',None))
+    visual=contextual_art.select(conn,wid,cfg.visual_rules,p['contact']['id'] if p.get('contact') else None)
     snapshot=PublicSnapshot(scene=cfg.scene,kind='dialogue',line=narration.narration,art_view=visual,
         content={'name':'Narração atual','npc':narration.speaker,'items':[]})
     targets={'tv_projector':['tv'],'projector_only':['projector'],'printed_tablet':[]}[config(row).display_mode]
@@ -808,14 +802,11 @@ def run_generation(request,body,automatic=False):
         if attributes is not None:
             messages=auto_prompt(messages,attributes,p)
         npc_data,npc_profile=npc_context(conn,row['world_id'],config(row).contacts,p) if phase=='narrate' and p.get('contact') else (None,None)
-        expressions=contextual_art.expressions(conn,wid,config(row).visual_rules,p['contact']['id']) if npc_data is not None else set()
-        if npc_data is not None:
-            cls=NpcNarration
         candidates=eligible_cues(conn,row['world_id'],p) if phase=='narrate' and npc_data is None else []
         signature=cue_signature(candidates)
     try:
         # The private model call can return only a selection, never public prose.
-        approved=npc_suggestion(body.model,npc_data,npc_profile,p,expressions) if npc_data is not None else choose_cue(body.model,p,candidates) if candidates else None
+        approved=npc_suggestion(body.model,npc_data,npc_profile,p) if npc_data is not None else choose_cue(body.model,p,candidates) if candidates else None
         if approved is not None:
             suggestion=cls.model_validate(approved)
         else:
@@ -835,7 +826,7 @@ def run_generation(request,body,automatic=False):
             raise HTTPException(409,'Narrative context changed; refresh')
         if npc_data is not None:
             fresh,_=npc_context(conn,latest['world_id'],config(latest).contacts,current)
-            if fresh['context_token']!=npc_data['context_token'] or contextual_art.expressions(conn,wid,config(latest).visual_rules,current['contact']['id'])!=expressions:
+            if fresh['context_token']!=npc_data['context_token']:
                 raise HTTPException(409,'NPC memory changed; generate again')
         elif phase=='narrate' and cue_signature(eligible_cues(conn,latest['world_id'],current))!=signature:
             raise HTTPException(409,'Narrative context changed; refresh')
@@ -848,7 +839,7 @@ def run_generation(request,body,automatic=False):
             finish=Finish(revision=body.revision,request_id=body.request_id,narration=suggestion,confirmed=True,
                           npc_context_token=npc_data['context_token'] if npc_data else None)
             return reply(finish_action(conn,latest,finish,suggestion))
-    result={'phase':phase,'suggestion':suggestion.model_dump(exclude_none=True) if isinstance(suggestion,NpcNarration) else suggestion.model_dump(),'revision':body.revision,'request_id':body.request_id}
+    result={'phase':phase,'suggestion':suggestion.model_dump(),'revision':body.revision,'request_id':body.request_id}
     if npc_data is not None:
         result['npc_context_token']=npc_data['context_token']
     return reply(result)
