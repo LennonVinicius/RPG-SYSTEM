@@ -199,6 +199,8 @@ def install(conn,p,wid,request_id,fingerprint):
     validate_exploration(conn,wid,cfg.exploration)
     validate_access(conn,wid,cfg.combat_access,cfg.actors)
     validate_contacts(conn,wid,cfg.contacts)
+    from backend.director import shops
+    shops.validate(conn,wid,cfg)
     from backend.director import contextual_art
     contextual_art.validate(conn,wid,cfg.visual_rules)
     validate_food(conn,wid,cfg.npc_food_items)

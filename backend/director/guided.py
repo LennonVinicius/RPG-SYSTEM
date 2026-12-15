@@ -25,7 +25,7 @@ from backend.events.automatic import trigger
 from backend.combat.tracker import sheet
 from backend.director.travel import Route, validate_routes, travel_options, current_location, Travel, travel_core
 from backend.world.sandbox import previous_event
-from backend.director import contextual_art
+from backend.director import contextual_art, shops as shop_catalog
 from backend.director import initiatives, contextual_initiatives, encounters, intent_selection, compound, compound_queue, npc_rest, npc_meal
 
 router=APIRouter()
@@ -56,6 +56,7 @@ class Config(Strict):
     initiative_rules:list[contextual_initiatives.Rule]=Field(default_factory=list,max_length=40)
     encounter_table:encounters.Table|None=None
     visual_rules:list[contextual_art.Visual]=Field(default_factory=list,max_length=80)
+    shops:list[shop_catalog.Offer]=Field(default_factory=list,max_length=120)
 
 
 class Configure(Config):
@@ -265,6 +266,7 @@ def configure(request:Request,body:Configure):
             validate_exploration(conn,body.world_id,cfg.exploration)
             validate_access(conn,body.world_id,cfg.combat_access,cfg.actors)
             validate_contacts(conn,body.world_id,cfg.contacts)
+            shop_catalog.validate(conn,body.world_id,cfg)
             contextual_art.validate(conn,body.world_id,cfg.visual_rules)
             npc_meal.validate_food(conn,body.world_id,cfg.npc_food_items)
             contextual_initiatives.validate(conn,body.world_id,cfg)

@@ -31,14 +31,14 @@ def package():
     opportunities=[dict(id='buy_'+aid,actor_id=aid,kind='purchase',label='Comprar mapa (3 moedas)',counterparty_id='merchant',item_id='map',quantity=1,unit_price=3) for aid in players]
     return dict(version=1,name='Bebox RPG — ensaio fictício',actors=actors,
         items=[dict(id='coin',name='Moedas'),dict(id='map',name='Mapa de treino')],
-        stock=[dict(actor_id=aid,item_id='coin',quantity=10) for aid in players]+[dict(actor_id='merchant',item_id='map',quantity=8)],
+        stock=[dict(actor_id=aid,item_id='coin',quantity=10) for aid in players]+[dict(actor_id='merchant',item_id='map',quantity=8),dict(actor_id='merchant',item_id='coin',quantity=40)],
         locations=[dict(id='square',name='Praça de ensaio',scene_id='bakery',layout=layout,positions={**{aid:'entry' for aid in players},'merchant':'shop','guardian':'hall'})],
         quests=[dict(id='practice',title='Conheça a praça',description='Converse com o mercador e explore as áreas.',private_notes='Missão fictícia de ensaio.',objectives=['Conversar com o mercador','Visitar a praça'])],
         documents=[dict(id='welcome',title='Bilhete de boas-vindas',category='letter',sections=['Este é um mundo fictício de ensaio. Explore livremente!'])],
         start_location='square',start_minute=600,
         configuration=dict(actors=players,context='Uma praça tranquila, com um mercador de mapas e um guardião de treino. Este mundo não faz parte da campanha.',scene='bakery',
             exploration=dict(location_id='square',areas=['entry','hall','shop']),contacts=[dict(actor_id='merchant',location_id='square')],
-            opportunities=opportunities,combat_access=dict(npcs=['guardian'],defeat_condition='Derrotado',bosses=[dict(actor_id='guardian',attack=dict(name='Golpe de treino',test=dict(pool=2,difficulty=0,threshold=4)),phases=[dict(at_or_below_percent=60,name='Resistência',narration='O guardião muda de postura.',attack=dict(name='Golpe firme',test=dict(pool=3,difficulty=1,threshold=4)))])])))
+            opportunities=opportunities,shops=[dict(location_id='square',npc_id='merchant',item_id='map',buy_price=3,sell_price=2)],combat_access=dict(npcs=['guardian'],defeat_condition='Derrotado',bosses=[dict(actor_id='guardian',attack=dict(name='Golpe de treino',test=dict(pool=2,difficulty=0,threshold=4)),phases=[dict(at_or_below_percent=60,name='Resistência',narration='O guardião muda de postura.',attack=dict(name='Golpe firme',test=dict(pool=3,difficulty=1,threshold=4)))])])))
 
 def prepare(call,combat=False):
     # Uses the same HTTP endpoints as the application, not browser mock data.
