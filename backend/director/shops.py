@@ -10,12 +10,13 @@ from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from backend.director.live import ROOT, HEADERS, PublicSnapshot, reply, public_row
 from backend.director.guided_dialogue import contacts
-from backend.director.contextual_art import select
+from backend.director.contextual_art import select,scene_thumbnail
 from backend.world.journey import active
 from backend.world.sandbox import Identifier, ResolvedAction, actor, item_name, qty, move_stock, MAX_QUANTITY, checked_uuid, previous_event, append_event
 from backend.combat.tracker import combat
 from backend.cinema.library import get as scene
-from backend.director.travel import travel_options
+from backend.director.travel import available as available_routes,location as route_location
+from backend.events.story import statuses
 from backend.director.guided_movement import exploration_view
 
 router=APIRouter()
@@ -57,6 +58,20 @@ def scope(conn,row,cfg):
     token=hashlib.sha256(f"{wid}:{visit['id']}:{row['revision']}".encode()).hexdigest()
     return visit,people,offers,token
 
+def scene_cards(conn,row,cfg,visit):
+    wid=row['world_id']
+    routes=available_routes(conn,wid,cfg.routes,row['revision'])
+    if not cfg.visual_rules:
+        return None,[p for _,p in routes]
+    states=statuses(conn,wid)
+    current=scene_thumbnail(conn,wid,cfg.visual_rules,visit['location_id'],visit['scene_id'],states) if visit else None
+    result=[]
+    for route,public in routes:
+        dest=route_location(conn,wid,route.destination_id)
+        thumb=scene_thumbnail(conn,wid,cfg.visual_rules,dest['id'],dest['scene_id'],states)
+        result.append(public|({'thumbnail':thumb} if thumb else {}))
+    return current,result
+
 def view(conn,row,cfg):
     from backend.director.guided import pending
     from backend.combat.tracker import sheet
@@ -70,13 +85,14 @@ def view(conn,row,cfg):
         name=actor(conn,wid,aid).name
         inventory=stocks.get(aid,{})
         data=sheet(conn,wid,aid)
-        actors.append({'id':aid,'name':name,'coins':inventory.get('coin',(0,''))[0],'items':{k:v[0] for k,v in inventory.items()}})
+        actors.append({'id':aid,'name':name,'coins':inventory.get('coin',(0,''))[0],'items':{k:v[0] for k,v in inventory.items()}}|({'portrait':cfg.hero_portraits[aid]} if aid in cfg.hero_portraits else {}))
         party.append({'name':name,'inventory':[{'name':v[1],'quantity':v[0],'item_id':k} for k,v in inventory.items() if k!='coin'],'sheet':{k:data[k] for k in ('hp','max_hp','hero_points','conditions')} if data else None})
+    thumbnail,routes=scene_cards(conn,row,cfg,visit)
     fight=combat(conn,wid)
     target='tv' if cfg.display_mode=='tv_projector' else 'projector'
     display=conn.execute(text('SELECT snapshot,revision FROM director_displays WHERE session_id=:s AND target=:t'),{'s':row['session_id'],'t':target}).one_or_none()
     return {'preview':public_row(display) if display and cfg.display_mode!='printed_tablet' else None,'token':token,'revision':row['revision'],'location':visit['name'] if visit else None,'display_mode':cfg.display_mode,
-            'routes':travel_options(conn,wid,cfg.routes,row['revision']),'map_token':(exploration_view(conn,wid,cfg.exploration,cfg.actors) or {}).get('token'),
+            'routes':routes,'thumbnail':thumbnail,'map_token':(exploration_view(conn,wid,cfg.exploration,cfg.actors) or {}).get('token'),
             'contacts':[p|{'shop':any(o.npc_id==p['id'] for o in offers)} for p in people],
             'offers':[{'npc_id':o.npc_id,'item_id':o.item_id,'name':item_name(conn,wid,o.item_id),'buy_price':o.buy_price,'sell_price':o.sell_price,'available':stocks.get(o.npc_id,{}).get(o.item_id,(0,''))[0]>0} for o in offers],
             'actors':actors,'table':{'party':party,'pending':bool(pending(row)),'combat_active':bool(fight and fight['active'])}}
@@ -199,3 +215,15 @@ def preview_art(request:Request,aid:str,revision:int):
         if not art or aid not in (art.background,art.portrait):
             raise HTTPException(404,'Art not published')
         return image_response(conn,aid)
+
+@router.get(PATH+'/thumbnail/{aid}')
+def thumbnail(request:Request,aid:str):
+    from backend.director.guided import bound,config
+    from backend.cinema.art import thumbnail_response
+    with request.app.state.engine.connect() as conn:
+        row=bound(conn,request);cfg=config(row)
+        current,routes=scene_cards(conn,row,cfg,active(conn,row['world_id']))
+        allowed={current}|{r.get('thumbnail') for r in routes}|set(cfg.hero_portraits.values())
+        if aid not in allowed:
+            raise HTTPException(404,'Thumbnail not authorized')
+        return thumbnail_response(conn,aid)

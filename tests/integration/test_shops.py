@@ -33,3 +33,31 @@ def test_prepared_shop_buy_sell_and_display(tmp_path):
         assert inspect(c,h,w,'hero','coin')['difference']==0
         assert inspect(c,h,w,'merchant','map')['difference']==0
         assert c.get(PATH,headers=v).status_code==401
+
+
+def test_desk_small_portraits_and_scene_thumbnails_are_scoped(tmp_path):
+    import io
+    from PIL import Image
+    from test_art_assets import create,attach,png
+    s=Settings(tmp_path/'thumbs.db');upgrade_database(s)
+    with client(s) as c:
+        h,v,w,op,lid=setup_contact(c)
+        ready=create(c,h,scene_id=None,character_id='smith',expression='neutro')
+        hidden=create(c,h,scene_id=None,character_id='baker',expression='neutro')
+        for aid in (ready,hidden):
+            assert attach(c,h,aid,png((640,480))).status_code==200
+        cfg=c.get(BASE+'/guided/'+w.rsplit('/',1)[1],headers=h).json()['configuration']
+        cfg.update(world_id=w.rsplit('/',1)[1],confirmed=True,hero_portraits={'hero':ready})
+        assert c.put(BASE+'/guided',headers=h,json=cfg|{'hero_portraits':{'merchant':hidden}}).status_code==422
+        assert c.put(BASE+'/guided',headers=h,json=cfg).status_code==200
+        data=c.get(PATH,headers=op).json()
+        assert data['actors'][0]['portrait']==ready and hidden not in str(data)
+        path=PATH+'/thumbnail/'
+        r=c.get(path+ready,headers=op)
+        assert r.status_code==200 and r.headers['content-type']=='image/webp'
+        with Image.open(io.BytesIO(r.content)) as image:
+            assert image.size==(256,192)
+        assert c.get(path+hidden,headers=op).status_code==404
+        assert c.get(path+ready,headers=v).status_code==401
+        assert c.put(BASE+'/guided',headers=h,json=cfg|{'hero_portraits':{}}).status_code==200
+        assert c.get(path+ready,headers=op).status_code==404

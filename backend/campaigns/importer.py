@@ -203,6 +203,7 @@ def install(conn,p,wid,request_id,fingerprint):
     shops.validate(conn,wid,cfg)
     from backend.director import contextual_art
     contextual_art.validate(conn,wid,cfg.visual_rules)
+    contextual_art.validate_hero_portraits(conn,cfg.actors,cfg.hero_portraits)
     validate_food(conn,wid,cfg.npc_food_items)
     validate_routes(conn,wid,cfg.actors,cfg.routes)
     # Do not replace a running operator's world, publish secrets or issue credentials.

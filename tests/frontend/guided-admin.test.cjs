@@ -26,6 +26,7 @@ async function fixture(){
  else if(p==='/guided/'+W)data={configuration:cfg};
  else if(p.endsWith('/journey'))data={locations:[{id:L,name:'Praça'},{id:D,name:'Bosque'}]};
  else if(p.endsWith('/story-events'))data={events:[]};
+ else if(p==='/art')data=[];
  else if(p.endsWith('/equipment'))data={abilities:[{id:'heal',actor_id:'hero',name:'Cura'}]};
  else if(p.endsWith('/goals'))data=[{id:'goal',title:'Biblioteca',completed:1,total:2}];
  else if(p==='/guided'&&opt.method==='PUT')data={};

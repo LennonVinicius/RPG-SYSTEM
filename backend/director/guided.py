@@ -58,6 +58,7 @@ class Config(Strict):
     visual_rules:list[contextual_art.Visual]=Field(default_factory=list,max_length=80)
     shops:list[shop_catalog.Offer]=Field(default_factory=list,max_length=120)
     seats:list[Identifier|None]=Field(default_factory=list,max_length=4)
+    hero_portraits:dict[Identifier,contextual_art.ArtId]=Field(default_factory=dict,max_length=12)
 
     @model_validator(mode='after')
     def seat_layout(self):
@@ -276,6 +277,7 @@ def configure(request:Request,body:Configure):
             validate_contacts(conn,body.world_id,cfg.contacts)
             shop_catalog.validate(conn,body.world_id,cfg)
             contextual_art.validate(conn,body.world_id,cfg.visual_rules)
+            contextual_art.validate_hero_portraits(conn,cfg.actors,cfg.hero_portraits)
             npc_meal.validate_food(conn,body.world_id,cfg.npc_food_items)
             contextual_initiatives.validate(conn,body.world_id,cfg)
             if cfg.encounter_table is not None:

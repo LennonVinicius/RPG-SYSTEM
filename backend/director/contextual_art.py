@@ -79,3 +79,28 @@ def select(conn,wid,rules,npc_id=None):
             if e.status_code!=404:
                 raise
     return None
+
+def validate_hero_portraits(conn,actors,portraits):
+    if not set(portraits)<=set(actors):
+        raise HTTPException(422,'Portrait must belong to an authorized hero')
+    for aid in portraits.values():
+        try:
+            asset=get(conn,aid)
+        except HTTPException as e:
+            if e.status_code==404:
+                raise HTTPException(422,'Portrait not found') from None
+            raise
+        if not asset['character_id'] or not asset['sha256']:
+            raise HTTPException(422,'Choose a ready character portrait')
+
+def scene_thumbnail(conn,wid,rules,location_id,scene_id,states):
+    # Only background-only rules, never an unrevealed NPC or future event.
+    candidates=[(i,r) for i,r in enumerate(rules) if r.location_id==location_id and r.npc_id is None and (r.prerequisite_id is None or states.get(r.prerequisite_id)=='fired')]
+    for _,rule in sorted(candidates,key=lambda x:(x[1].prerequisite_id is not None,x[0]),reverse=True):
+        try:
+            if assets_match(conn,wid,rule,scene_id):
+                return rule.background
+        except HTTPException as e:
+            if e.status_code!=404:
+                raise
+    return None

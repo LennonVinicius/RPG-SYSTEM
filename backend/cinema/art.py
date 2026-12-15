@@ -208,3 +208,13 @@ def public_image(request: Request, target: Target, aid: Id, revision: int):
         if row.revision != revision or not visible_art:
             raise HTTPException(404, 'Artwork not currently published')
         return image_response(conn, aid)
+
+
+def thumbnail_response(conn,aid):
+    """Return a small, metadata-free image; caller must check authorization."""
+    source=image_response(conn,aid)
+    with Image.open(io.BytesIO(source.body)) as im:
+        im.thumbnail((256,256),Image.Resampling.LANCZOS)
+        out=io.BytesIO()
+        im.save(out,format='WEBP',quality=82,method=3)
+    return Response(out.getvalue(),media_type='image/webp',headers={**HEADERS,'X-Content-Type-Options':'nosniff'})
