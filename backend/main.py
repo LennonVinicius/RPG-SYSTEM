@@ -35,6 +35,7 @@ from backend.director.guided import router as guided_router
 from backend.director.guided_combat import router as guided_combat_router
 from backend.director.private_cues import router as private_cues_router
 from backend.events.automatic import router as automatic_router
+from backend.voice.soundscape import router as soundscape_router
 from backend.core.database import make_engine, schema_ready
 
 logger = logging.getLogger("bebox")
@@ -84,6 +85,7 @@ def create_app(settings: Settings | None = None):
     app.include_router(guided_combat_router)
     app.include_router(private_cues_router)
     app.include_router(automatic_router)
+    app.include_router(soundscape_router)
 
     @app.get("/health/live")
     def live():
