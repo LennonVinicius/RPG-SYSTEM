@@ -1,4 +1,4 @@
-"""Manual physical-table combat tracker. No automatic official rules."""
+"""Physical-table combat tracker with verified basic attack calculation."""
 import json
 import secrets
 from typing import Annotated, Literal
@@ -10,6 +10,8 @@ from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
 from backend.director.live import ROOT, HEADERS, local_only, master, reply
+from backend.rules.dice import Roll
+from backend.rules.attack import evaluate_attack
 from backend.world.sandbox import BASE, Identifier, Short, ResolvedAction, actor, world, checked_uuid, previous_event, append_event
 
 router = APIRouter()
@@ -247,5 +249,84 @@ def command(request: Request, wid: str, body: Command):
                 save_sheet(conn, wid, body.actor_id, Sheet.model_validate(values), old['revision'])
             save_combat(conn, wid, state, body.revision)
             return record(conn, wid, body, proposed, {'combat_id': state['id'], 'revision': body.revision + 1})
+    except SQLAlchemyError:
+        raise HTTPException(503, 'Database unavailable; retry with same request id') from None
+
+
+class AttackInput(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True)
+    revision: int = Field(ge=1)
+    attacker_id: Identifier
+    target_id: Identifier
+    attack: Roll
+    reaction: Roll | None = None
+    extra_damage: int = Field(default=0, ge=0, le=200)
+
+    @model_validator(mode='after')
+    def distinct(self):
+        if self.attacker_id == self.target_id:
+            raise ValueError('Choose a distinct target')
+        if self.reaction is not None and self.reaction.difficulty != 0:
+            raise ValueError('Reaction difficulty must be zero')
+        return self
+
+
+class Attack(ResolvedAction, AttackInput):
+    defeat_condition: Label | None = None
+
+
+def attack_plan(conn, wid, body):
+    current = combat(conn, wid)
+    if not current or not current['active'] or current['revision'] != body.revision:
+        raise HTTPException(409, 'Combat inactive or revision changed')
+    ids = [p['actor_id'] for p in current['order']]
+    if body.attacker_id != ids[current['index']] or body.target_id not in ids:
+        raise HTTPException(409, 'Select current attacker and combat target')
+    target = sheet(conn, wid, body.target_id)
+    result = evaluate_attack(body.attack, body.reaction)
+    if body.extra_damage > result['remaining_magnificent'] or (not result['success'] and body.extra_damage):
+        raise HTTPException(422, 'Extra damage exceeds available magnificent successes')
+    damage = 1 + body.extra_damage if result['success'] else 0
+    return current, target, {**result, 'damage': damage, 'hp_before': target['hp'],
+                            'hp_after': max(0, target['hp'] - damage),
+                            'defeat_required': damage > target['hp'],
+                            'unspent_magnificent': result['remaining_magnificent'] - body.extra_damage}
+
+
+@router.post(PATH + '/attack-preview')
+def preview_attack(request: Request, wid: str, body: AttackInput):
+    local_only(request)
+    with request.app.state.engine.connect() as conn:
+        auth(conn, request, wid)
+        _, _, result = attack_plan(conn, wid, body)
+        return reply(result)
+
+
+@router.post(PATH + '/attack')
+def apply_attack(request: Request, wid: str, body: Attack):
+    local_only(request)
+    checked_uuid(body.request_id)
+    proposed = {'operation': 'basic_attack', **body.model_dump()}
+    try:
+        with request.app.state.engine.begin() as conn:
+            auth(conn, request, wid)
+            replay = previous_event(conn, wid, body.request_id, proposed)
+            if replay is not None:
+                return reply(replay)
+            current, target, result = attack_plan(conn, wid, body)
+            if result['defeat_required'] != (body.defeat_condition is not None):
+                raise HTTPException(422, 'Confirm a defeat condition only when damage exceeds remaining health')
+            if result['damage']:
+                values = {k: v for k, v in target.items() if k != 'revision'}
+                values['hp'] = result['hp_after']
+                if body.defeat_condition and body.defeat_condition not in values['conditions']:
+                    if len(values['conditions']) >= 12:
+                        raise HTTPException(409, 'Condition limit reached')
+                    values['conditions'].append(body.defeat_condition)
+                save_sheet(conn, wid, body.target_id, Sheet.model_validate(values), target['revision'])
+            state = {k: v for k, v in current.items() if k != 'revision'}
+            save_combat(conn, wid, state, body.revision)
+            return record(conn, wid, body, proposed, {**result, 'combat_id':state['id'],
+                          'revision':body.revision+1, 'defeat_condition':body.defeat_condition})
     except SQLAlchemyError:
         raise HTTPException(503, 'Database unavailable; retry with same request id') from None
