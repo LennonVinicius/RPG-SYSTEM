@@ -856,10 +856,36 @@ def advance_ai(request:Request,body:Generate):
         raise HTTPException(503,'Database unavailable; refresh before continuing') from None
 
 
+@router.post(OP+'/suggest-initiative')
+def suggest_initiative(request:Request,body:initiatives.DecisionQuery):
+    with request.app.state.engine.connect() as conn:
+        row=bound(conn,request);wid=row['world_id']
+        if pending(row) or row['revision']!=body.revision:
+            raise HTTPException(409,'Finish current action or refresh')
+        rows,messages,signature=initiatives.decision_context(conn,wid,config(row),row['revision'])
+    if not rows:
+        return reply({'suggestion':None})
+    try:
+        raw,_=ollama.generate(body.model,messages,initiatives.Choice.model_json_schema())
+        choice=initiatives.Choice.model_validate_json(raw)
+    except ollama.ModelError as exc:
+        raise HTTPException(503,exc.code) from None
+    except ValidationError:
+        raise HTTPException(502,'Invalid NPC decision') from None
+    with request.app.state.engine.connect() as conn:
+        row=bound(conn,request)
+        if row['world_id']!=wid or pending(row) or row['revision']!=body.revision:
+            raise HTTPException(409,'NPC decision changed; refresh')
+        fresh=initiatives.decision_context(conn,wid,config(row),row['revision'])
+        if fresh[2]!=signature:
+            raise HTTPException(409,'NPC decision changed; refresh')
+        return reply(initiatives.project_choice(choice,rows,signature))
+
+
 @router.post(OP+'/initiative')
 def accept_initiative(request:Request,body:initiatives.Initiative):
     checked_uuid(body.request_id)
-    proposed={'kind':'npc_initiative',**body.model_dump()}
+    proposed={'kind':'npc_initiative',**body.model_dump(exclude_none=True)}
     try:
         with request.app.state.engine.begin() as conn:
             row=bound(conn,request);wid=row['world_id'];cfg=config(row)
