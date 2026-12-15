@@ -195,3 +195,30 @@ def test_cannot_cancel_after_effect_is_committed(tmp_path):
         assert c.post(OP+'/cancel-attempt',headers=op,json=dict(revision=d['revision'],request_id=rid,confirmed=True)).status_code==409
         assert stock(c,h,w,'hero','map')==1 and stock(c,h,w,'hero','coin')==15
         assert c.get(OP,headers=op).json()['pending']['phase']=='narrate'
+
+
+def test_compound_draft_is_read_only_and_validates_dependencies(tmp_path,monkeypatch):
+    s=Settings(tmp_path/'compound.db');upgrade_database(s)
+    with client(s) as c:
+        h,v,w,op=init(c,'manual')
+        before=c.get(OP,headers=op).json()
+        body=dict(revision=before['revision'],actor_id='hero',attempt='Distraio o guarda e pego a chave',model='qwen3:1.7b')
+        def model(name,messages,schema):
+            assert 'Distraio o guarda' in str(messages)
+            assert 'Praça conhecida' not in str(messages)
+            return '{"clarification":null,"steps":[{"attempt":"Distraio o guarda","category":"social","requires_previous_success":false},{"attempt":"Pego a chave","category":"theft","requires_previous_success":true}]}',{}
+        monkeypatch.setattr(ollama,'generate',model)
+        assert c.post(OP+'/decompose',headers=v,json=body).status_code==401
+        r=c.post(OP+'/decompose',headers=op,json=body)
+        assert r.status_code==200,r.text
+        assert len(r.json()['draft']['steps'])==2
+        assert c.get(OP,headers=op).json()==before
+        monkeypatch.setattr(ollama,'generate',lambda *args: ('{"clarification":"Comprar ou furtar?","steps":[]}',{}))
+        assert c.post(OP+'/decompose',headers=op,json=body).json()['draft']['clarification']=='Comprar ou furtar?'
+        for raw in ['{"steps":[{"attempt":"Pego chave","category":"theft","requires_previous_success":true}]}','{"steps":[{"attempt":"Pego chave","category":"theft","requires_previous_success":false,"success":true}]}','{"clarification":"Qual?","steps":[{"attempt":"Pego chave","category":"theft","requires_previous_success":false}]}']:
+            monkeypatch.setattr(ollama,'generate',lambda *args: (raw,{}))
+            assert c.post(OP+'/decompose',headers=op,json=body).status_code==502
+        assert c.get(OP,headers=op).json()==before
+        assert c.post(OP+'/decompose',headers=op,json=body|{'actor_id':'merchant'}).status_code==403
+        attempt(c,op)
+        assert c.post(OP+'/decompose',headers=op,json=body).status_code==409

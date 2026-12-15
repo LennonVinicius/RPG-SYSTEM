@@ -24,7 +24,7 @@ from backend.events.automatic import trigger
 from backend.combat.tracker import sheet
 from backend.director.travel import Route, validate_routes, travel_options, current_location, Travel, travel_core
 from backend.world.sandbox import previous_event
-from backend.director import initiatives, contextual_initiatives, encounters, intent_selection
+from backend.director import initiatives, contextual_initiatives, encounters, intent_selection, compound
 
 router=APIRouter()
 ADMIN='/api/v1/director/guided'
@@ -323,6 +323,26 @@ def intent_context(conn,row,body):
     opportunities=[public_opportunity(o) for o in cfg.opportunities if o.actor_id==body.actor_id]
     opportunities.extend(m['public'] for m in movement_options(conn,wid,cfg.exploration,[body.actor_id]))
     return choices,opportunities
+
+
+@router.post(OP+'/decompose')
+def decompose(request:Request,body:intent_selection.Query):
+    with request.app.state.engine.connect() as conn:
+        row=bound(conn,request);wid=row['world_id']
+        intent_context(conn,row,body)
+    try:
+        raw,_=ollama.generate(body.model,compound.messages(body.attempt),compound.Draft.model_json_schema())
+        draft=compound.Draft.model_validate_json(raw)
+    except ollama.ModelError as exc:
+        raise HTTPException(503,exc.code) from None
+    except ValidationError:
+        raise HTTPException(502,'Invalid action decomposition') from None
+    with request.app.state.engine.connect() as conn:
+        row=bound(conn,request)
+        if row['world_id']!=wid:
+            raise HTTPException(409,'Campaign changed')
+        intent_context(conn,row,body)
+        return reply({'draft':draft.model_dump()})
 
 
 @router.post(OP+'/suggest-interaction')
