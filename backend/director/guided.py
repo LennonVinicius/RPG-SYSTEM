@@ -24,7 +24,7 @@ from backend.events.automatic import trigger
 from backend.combat.tracker import sheet
 from backend.director.travel import Route, validate_routes, travel_options, current_location, Travel, travel_core
 from backend.world.sandbox import previous_event
-from backend.director import initiatives, contextual_initiatives, encounters, intent_selection, compound, compound_queue
+from backend.director import initiatives, contextual_initiatives, encounters, intent_selection, compound, compound_queue, npc_rest
 
 router=APIRouter()
 ADMIN='/api/v1/director/guided'
@@ -196,6 +196,7 @@ def public(conn,row):
             'routes':travel_options(conn,row['world_id'],cfg.routes,row['revision']) if not pending(row) else [],
             'contacts':contacts(conn,row['world_id'],cfg.contacts),
             'initiatives':initiatives.options(conn,row['world_id'],cfg,row['revision']) if not pending(row) else [],
+            'npc_rest':npc_rest.available(conn,row['world_id'],cfg) if not pending(row) else [],
             'exploration':exploration_view(conn,row['world_id'],cfg.exploration,cfg.actors),
             'pending':pending(row),'compound_queue':compound_queue.visible(conn,row['world_id'],cfg.actors),'routine_plan_available':routine_plan(pending(row)) is not None,'initiative_history':initiative_history(conn,row['world_id'],cfg.actors),'history':history(conn,row['world_id'])}
 
@@ -894,7 +895,7 @@ def accept_initiative(request:Request,body:initiatives.Initiative):
             if pending(row) or row['revision']!=body.revision:
                 raise HTTPException(409,'Finish current action or refresh')
             contact,option,action,st=initiatives.resolve(conn,row,cfg,body)
-            result={'npc_id':contact['id'],'need_revision':st['revision'],'action':action,
+            result={'npc_id':contact['id'],'need_revision':st['revision'],'action':action,'visit_id':initiatives.active(conn,wid)['id'],
                     'speaker':option['speaker'],'line':option['line']}
             # Only the explicitly addressed group and the speaker hear the statement.
             observation=option['speaker']+' disse: «'+option['line']+'»'
@@ -903,3 +904,21 @@ def accept_initiative(request:Request,body:initiatives.Initiative):
             return reply(save(conn,row,None))
     except SQLAlchemyError:
         raise HTTPException(503,'Initiative not confirmed; retry same request') from None
+
+
+@router.post(OP+'/npc-rest')
+def complete_npc_rest(request:Request,body:npc_rest.Rest):
+    checked_uuid(body.request_id)
+    proposed={'operation':'npc_rest',**body.model_dump()}
+    try:
+        with request.app.state.engine.begin() as conn:
+            row=bound(conn,request);wid=row['world_id']
+            if previous_event(conn,wid,body.request_id,proposed) is not None:
+                return reply(public(conn,row))
+            if pending(row) or row['revision']!=body.revision:
+                raise HTTPException(409,'Finish current action or refresh')
+            result=npc_rest.execute(conn,wid,config(row),body)
+            append_event(conn,wid,body.request_id,{'kind':'npc_rest','request':proposed,'result':result},{})
+            return reply(save(conn,row,None))
+    except SQLAlchemyError:
+        raise HTTPException(503,'Rest not confirmed; refresh') from None

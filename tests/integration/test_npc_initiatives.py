@@ -87,3 +87,38 @@ def test_npc_ai_selects_own_eligible_alternative_or_silence(tmp_path,monkeypatch
         assert r.json()['initiative_history']==[{'speaker':picked['suggestion']['speaker'],'line':picked['suggestion']['line']}]
         assert c.post(OP+'/initiative',headers=op,json=b).json()==r.json()
         assert picked['suggestion']['line'] not in str(c.get(w+'/knowledge/witness',headers=h).json())
+
+
+def test_confirm_announced_rest_changes_need_once(tmp_path,monkeypatch):
+    from backend.intelligence import ollama
+    s=Settings(tmp_path/'rest.db');upgrade_database(s)
+    with client(s) as c:
+        h,v,w,op,lid=setup_contact(c)
+        assert c.post(w+'/actors/merchant/needs',headers=h,json=cmd(revision=0,expected_minute=480,operation='enable')).status_code==200
+        assert c.post(w+'/clock/advance',headers=h,json=cmd(revision=0,minutes=1800)).status_code==200
+        cfg=c.get(BASE+'/guided/'+w.rsplit('/',1)[1],headers=h).json()['configuration']
+        assert c.put(BASE+'/guided',headers=h,json=cfg|dict(world_id=w.rsplit('/',1)[1],confirmed=True,npc_initiatives=True)).status_code==200
+        d=c.get(OP,headers=op).json()
+        assert d['npc_rest']==[]
+        monkeypatch.setattr(ollama,'generate',lambda *args: ('{"option":2}',{}))
+        r=c.post(OP+'/suggest-initiative',headers=op,json=dict(revision=d['revision'],model='qwen3:1.7b'))
+        assert r.status_code==200,r.text
+        selected=r.json()
+        assert selected['suggestion']['line']=='Preciso descansar um pouco.'
+        body=cmd(revision=d['revision'],initiative_id=selected['suggestion']['id'],decision_token=selected['decision_token'])
+        r=c.post(OP+'/initiative',headers=op,json=body);assert r.status_code==200,r.text
+        d=r.json();assert len(d['npc_rest'])==1
+        old=c.get(w+'/actors/merchant/needs',headers=h).json()['needs']
+        b=cmd(revision=d['revision'],source_id=d['npc_rest'][0]['source_id'])
+        assert c.post(OP+'/npc-rest',headers=v,json=b).status_code==401
+        r=c.post(OP+'/npc-rest',headers=op,json=b);assert r.status_code==200,r.text
+        d=r.json()
+        assert d['npc_rest']==[]
+        new=c.get(w+'/actors/merchant/needs',headers=h).json()['needs']
+        assert new['fatigue']==max(0,old['fatigue']-35) and new['hunger']==old['hunger']
+        assert c.post(OP+'/npc-rest',headers=op,json=b).json()==d
+        assert c.post(OP+'/npc-rest',headers=op,json=cmd(revision=d['revision'],source_id=b['source_id'])).status_code==409
+        assert 'Descansei.' in str(c.get(w+'/knowledge/merchant',headers=h).json())
+        assert 'Descansei.' not in str(c.get(w+'/knowledge/witness',headers=h).json())
+    with client(s) as c:
+        assert c.get(OP,headers=op).json()['npc_rest']==[]
