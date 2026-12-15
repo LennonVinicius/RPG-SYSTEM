@@ -24,7 +24,7 @@ from backend.events.automatic import trigger
 from backend.combat.tracker import sheet
 from backend.director.travel import Route, validate_routes, travel_options, current_location, Travel, travel_core
 from backend.world.sandbox import previous_event
-from backend.director import initiatives
+from backend.director import initiatives, contextual_initiatives
 
 router=APIRouter()
 ADMIN='/api/v1/director/guided'
@@ -49,6 +49,7 @@ class Config(Strict):
     master_mode:Literal['manual','local']='manual'
     routes:list[Route]=Field(default_factory=list,max_length=80)
     npc_initiatives:bool=False
+    initiative_rules:list[contextual_initiatives.Rule]=Field(default_factory=list,max_length=40)
 
 
 class Configure(Config):
@@ -221,6 +222,7 @@ def configure(request:Request,body:Configure):
             validate_exploration(conn,body.world_id,cfg.exploration)
             validate_access(conn,body.world_id,cfg.combat_access,cfg.actors)
             validate_contacts(conn,body.world_id,cfg.contacts)
+            contextual_initiatives.validate(conn,body.world_id,cfg)
             validate_routes(conn,body.world_id,cfg.actors,cfg.routes)
             old=find(conn,body.world_id)
             if old and pending(old) and config(old)!=cfg:
