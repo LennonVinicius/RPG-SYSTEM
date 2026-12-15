@@ -15,7 +15,7 @@ class Rest(ResolvedAction):
     source_id:str=Field(min_length=36,max_length=36)
 
 def available(conn,wid,cfg):
-    if not cfg.npc_initiatives or not active(conn,wid):
+    if cfg.npc_daily_mode!='manual' or not cfg.npc_initiatives or not active(conn,wid):
         return []
     fight=combat(conn,wid)
     if fight and fight['active']:

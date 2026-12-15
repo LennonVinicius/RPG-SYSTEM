@@ -23,7 +23,7 @@ def validate_food(conn,wid,items):
             raise HTTPException(422,'Unknown food item')
 
 def available(conn,wid,cfg):
-    if not cfg.npc_initiatives or not cfg.npc_food_items:
+    if cfg.npc_daily_mode!='manual' or not cfg.npc_initiatives or not cfg.npc_food_items:
         return []
     visit=active(conn,wid)
     fight=combat(conn,wid)

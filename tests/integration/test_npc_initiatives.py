@@ -13,7 +13,7 @@ def test_initiative_opt_in_revealed_only_and_idempotent(tmp_path):
         assert c.post(w+'/clock/advance',headers=h,json=cmd(revision=0,minutes=720)).status_code==200
         assert c.get(OP,headers=op).json()['initiatives']==[]
         cfg=c.get(BASE+'/guided/'+w.rsplit('/',1)[1],headers=h).json()['configuration']
-        assert c.put(BASE+'/guided',headers=h,json=cfg|dict(world_id=w.rsplit('/',1)[1],confirmed=True,npc_initiatives=True)).status_code==200
+        assert c.put(BASE+'/guided',headers=h,json=cfg|dict(world_id=w.rsplit('/',1)[1],confirmed=True,npc_initiatives=True,npc_daily_mode='manual')).status_code==200
         d=c.get(OP,headers=op).json()
         assert len(d['initiatives'])==1
         option=d['initiatives'][0]
@@ -41,7 +41,7 @@ def test_pending_action_suppresses_initiatives(tmp_path):
         assert c.post(w+'/actors/merchant/needs',headers=h,json=cmd(revision=0,expected_minute=480,operation='enable')).status_code==200
         assert c.post(w+'/clock/advance',headers=h,json=cmd(revision=0,minutes=720)).status_code==200
         cfg=c.get(BASE+'/guided/'+w.rsplit('/',1)[1],headers=h).json()['configuration']
-        assert c.put(BASE+'/guided',headers=h,json=cfg|dict(world_id=w.rsplit('/',1)[1],confirmed=True,npc_initiatives=True)).status_code==200
+        assert c.put(BASE+'/guided',headers=h,json=cfg|dict(world_id=w.rsplit('/',1)[1],confirmed=True,npc_initiatives=True,npc_daily_mode='manual')).status_code==200
         d=c.get(OP,headers=op).json()
         body=cmd(revision=d['revision'],initiative_id=d['initiatives'][0]['id'])
         _,pending=begin(c,op)
@@ -59,7 +59,7 @@ def test_npc_ai_selects_own_eligible_alternative_or_silence(tmp_path,monkeypatch
             assert c.post(w+'/actors/'+aid+'/needs',headers=h,json=cmd(revision=0,expected_minute=480,operation='enable')).status_code==200
         assert c.post(w+'/clock/advance',headers=h,json=cmd(revision=0,minutes=1800)).status_code==200
         cfg=c.get(BASE+'/guided/'+w.rsplit('/',1)[1],headers=h).json()['configuration']
-        assert c.put(BASE+'/guided',headers=h,json=cfg|dict(world_id=w.rsplit('/',1)[1],confirmed=True,npc_initiatives=True)).status_code==200
+        assert c.put(BASE+'/guided',headers=h,json=cfg|dict(world_id=w.rsplit('/',1)[1],confirmed=True,npc_initiatives=True,npc_daily_mode='manual')).status_code==200
         d=c.get(OP,headers=op).json()
         query=dict(revision=d['revision'],model='qwen3:1.7b')
         def model(name,messages,schema):
@@ -97,7 +97,7 @@ def test_confirm_announced_rest_changes_need_once(tmp_path,monkeypatch):
         assert c.post(w+'/actors/merchant/needs',headers=h,json=cmd(revision=0,expected_minute=480,operation='enable')).status_code==200
         assert c.post(w+'/clock/advance',headers=h,json=cmd(revision=0,minutes=1800)).status_code==200
         cfg=c.get(BASE+'/guided/'+w.rsplit('/',1)[1],headers=h).json()['configuration']
-        assert c.put(BASE+'/guided',headers=h,json=cfg|dict(world_id=w.rsplit('/',1)[1],confirmed=True,npc_initiatives=True)).status_code==200
+        assert c.put(BASE+'/guided',headers=h,json=cfg|dict(world_id=w.rsplit('/',1)[1],confirmed=True,npc_initiatives=True,npc_daily_mode='manual')).status_code==200
         d=c.get(OP,headers=op).json()
         assert d['npc_rest']==[]
         monkeypatch.setattr(ollama,'generate',lambda *args: ('{"option":2}',{}))

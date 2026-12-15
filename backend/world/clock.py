@@ -223,6 +223,8 @@ def advance(request: Request, wid: str, body: Advance):
                 observations = routine_observations(conn,wid,transitions)
             from backend.events.timed import tick
             fired=tick(conn,wid,new_minute,body.request_id)
+            from backend.director.npc_daily import tick as daily_tick
+            daily_tick(conn,wid,minute,new_minute,body.request_id)
             if fired:
                 result['timed_events']=fired
             return reply(append_event(conn, wid, body.request_id, {'kind':'clock_advance','request':proposed,'result':result}, observations))

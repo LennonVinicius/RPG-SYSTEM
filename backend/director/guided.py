@@ -49,6 +49,7 @@ class Config(Strict):
     master_mode:Literal['manual','local']='manual'
     routes:list[Route]=Field(default_factory=list,max_length=80)
     npc_initiatives:bool=False
+    npc_daily_mode:Literal['ambient','manual']='ambient'
     npc_food_items:list[Identifier]=Field(default_factory=list,max_length=40)
     initiative_rules:list[contextual_initiatives.Rule]=Field(default_factory=list,max_length=40)
     encounter_table:encounters.Table|None=None

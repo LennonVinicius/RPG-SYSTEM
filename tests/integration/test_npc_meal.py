@@ -9,7 +9,7 @@ def test_meal_consumes_owned_food_and_updates_subjective_inventory(tmp_path):
         p=package()
         p['items'].append(dict(id='bread',name='Pão'))
         p['stock'].append(dict(actor_id='merchant',item_id='bread',quantity=2))
-        p['configuration'].update(npc_initiatives=True,npc_food_items=['bread'])
+        p['configuration'].update(npc_initiatives=True,npc_daily_mode='manual',npc_food_items=['bread'])
         r=c.post(PATH,headers=h,json=cmd(package=p));assert r.status_code==201,r.text
         wid=r.json()['world_id'];w=BASE+'/worlds/'+wid
         cfg=c.get(BASE+'/guided/'+wid,headers=h).json()['configuration']

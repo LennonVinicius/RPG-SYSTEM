@@ -48,6 +48,8 @@ def candidates(conn,wid,cfg,revision,alternatives=False):
                 continue
             key=hashlib.sha256(json.dumps([wid,visit['id'],revision,contact['id'],rule.model_dump(),st['minute']],sort_keys=True).encode()).hexdigest()
             rows.append((rule.priority,contact,{'revision':-1},action,{'id':key,'speaker':contact['name'],'line':rule.line}))
+        if cfg.npc_daily_mode!='manual':
+            continue
         actions=[a for a,(k,_,_) in needs.ACTIONS.items() if st['needs'].get(k,0)>=20] if alternatives else [st['suggestion']]
         for action in actions:
             if action is None or used(conn,wid,contact['id'],st['revision'],action):

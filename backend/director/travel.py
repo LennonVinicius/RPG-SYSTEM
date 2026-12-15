@@ -117,6 +117,8 @@ def travel_core(conn,row,cfg,body,proposed):
         store(conn,wid,arrival,clock_rev,schedule)
         from backend.events.timed import tick
         tick(conn,wid,arrival,body.request_id)
+        from backend.director.npc_daily import tick as daily_tick
+        daily_tick(conn,wid,minute,arrival,body.request_id)
     changed=conn.execute(text('UPDATE world_visits SET departed=:m WHERE world_id=:w AND id=:i AND departed IS NULL'),{'m':minute,'w':wid,'i':visit['id']})
     if changed.rowcount!=1:
         raise HTTPException(409,'Active visit changed')
