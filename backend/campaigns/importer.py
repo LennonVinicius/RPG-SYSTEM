@@ -138,6 +138,8 @@ class Package(Strict):
             raise ValueError('Unknown prerequisite')
         if any(path.event_id not in events for q in self.quests for path in q.completion_paths):
             raise ValueError('Unknown quest completion event')
+        if any(reward.actor_id not in players or (reward.quantity and (reward.source not in actors or reward.item not in items)) for q in self.quests for reward in q.planned_rewards):
+            raise ValueError('Unknown quest reward reference')
         if any(r.actor_id not in actors or actors[r.actor_id].kind!='npc' for r in self.schedule.routines):
             raise ValueError('Routine must refer to an NPC')
         if any(o.kind=='purchase' for o in self.configuration.opportunities) and 'coin' not in items:

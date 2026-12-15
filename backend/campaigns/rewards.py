@@ -71,26 +71,30 @@ def grant(request: Request,wid: str,body: Grant):
             replay = previous_event(conn,wid,body.request_id,proposed)
             if replay is not None:
                 return reply(replay)
-            recipient = actor(conn,wid,body.actor_id)
-            if recipient.kind != 'pc':
-                raise HTTPException(422,'Select a player character')
-            if body.quest_id:
-                if quest(conn,wid,body.quest_id)['status'] != 'completed':
-                    raise HTTPException(409,'Quest not completed')
-                if conn.execute(text('SELECT 1 FROM world_rewards WHERE world_id=:w AND actor_id=:a AND quest_id=:q'), {'w':wid,'a':body.actor_id,'q':body.quest_id}).scalar_one_or_none():
-                    raise HTTPException(409,'Quest reward already granted to actor')
-            xp = total_xp(conn,wid,body.actor_id)+body.xp
-            if xp > MAX_XP:
-                raise HTTPException(409,'XP limit reached')
-            observations = {}
-            if body.quantity:
-                source = actor(conn,wid,body.source)
-                name = item_name(conn,wid,body.item)
-                move_stock(conn,wid,body.source,body.actor_id,body.item,body.quantity)
-                description = f'{source.name} entregou {body.quantity} de {name} a {recipient.name} como recompensa.'
-                observations = {body.source:description,body.actor_id:description}
-            conn.execute(text('INSERT INTO world_rewards VALUES (:w,:id,:a,:q,:xp)'), {'w':wid,'id':body.request_id,'a':body.actor_id,'q':body.quest_id,'xp':body.xp})
-            result = {'actor_id':body.actor_id,'xp_added':body.xp,'total_xp':xp,'quantity':body.quantity}
-            return reply(append_event(conn,wid,body.request_id,{'kind':'reward_grant','request':proposed,'result':result},observations))
+            return reply(grant_core(conn,wid,body,proposed))
     except SQLAlchemyError:
         raise HTTPException(503,'Database unavailable; retry with same request id') from None
+
+
+def grant_core(conn,wid,body,proposed):
+    recipient = actor(conn,wid,body.actor_id)
+    if recipient.kind != 'pc':
+        raise HTTPException(422,'Select a player character')
+    if body.quest_id:
+        if quest(conn,wid,body.quest_id)['status'] != 'completed':
+            raise HTTPException(409,'Quest not completed')
+        if conn.execute(text('SELECT 1 FROM world_rewards WHERE world_id=:w AND actor_id=:a AND quest_id=:q'), {'w':wid,'a':body.actor_id,'q':body.quest_id}).scalar_one_or_none():
+            raise HTTPException(409,'Quest reward already granted to actor')
+    xp = total_xp(conn,wid,body.actor_id)+body.xp
+    if xp > MAX_XP:
+        raise HTTPException(409,'XP limit reached')
+    observations = {}
+    if body.quantity:
+        source = actor(conn,wid,body.source)
+        name = item_name(conn,wid,body.item)
+        move_stock(conn,wid,body.source,body.actor_id,body.item,body.quantity)
+        description = f'{source.name} entregou {body.quantity} de {name} a {recipient.name} como recompensa.'
+        observations = {body.source:description,body.actor_id:description}
+    conn.execute(text('INSERT INTO world_rewards VALUES (:w,:id,:a,:q,:xp)'), {'w':wid,'id':body.request_id,'a':body.actor_id,'q':body.quest_id,'xp':body.xp})
+    result = {'actor_id':body.actor_id,'xp_added':body.xp,'total_xp':xp,'quantity':body.quantity}
+    return append_event(conn,wid,body.request_id,{'kind':'reward_grant','request':proposed,'result':result},observations)

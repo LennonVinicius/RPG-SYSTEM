@@ -25,7 +25,7 @@ Nenhum modelo ou regra está homologado. Revisar referências open source e lice
 O checklist resumido acima não substitui os critérios detalhados do plano diretor. Publicação de documentação não equivale a aprovação ou entrega funcional.
 
 ## Estado verificável da branch de desenvolvimento
-Base verificada: e58d612; CI 49455534609 aprovada em Linux e Windows no workflow Python foundation. Não implica homologação de mesa. PR #1 permanece em rascunho. Fases do plano diretor ainda não integralmente homologadas.
+Base de validação confirmada: 8573bd2; CI 49461772712 aprovada. Entregas posteriores: caminhos alternativos de missão (8a584d9) e recompensas preparadas no operador (CI a verificar). Não implica homologação de mesa. PR #1 permanece em rascunho. Fases do plano diretor ainda não integralmente homologadas.
 
 | Fase | Núcleo disponível | Restante principal |
 |---|---|---|
@@ -47,3 +47,9 @@ Base verificada: e58d612; CI 49455534609 aprovada em Linux e Windows no workflow
 4. Fichas e mapas imprimíveis, fluxo de mesa manual completo.
 5. Homologar IA/voz local como opcionais e preservar modo sem API.
 6. Conteúdo da campanha fora do Git público; testes de cinco horas nas três configurações; decisão GO/NO-GO.
+
+### Complementos recentes (implementação inicial)
+- Ações livres: seleção, decomposição, fila persistente, revisão e dependências, com arbitragem humana para efeitos não suportados.
+- Mundo vivo: iniciativas subjetivas, rotinas discretas, memória por perspectiva e gatilhos específicos; não aprofundar microgerenciamento.
+- Missões: caminhos alternativos e recompensas preparadas por personagem, resgatáveis após conclusão; CI das entregas recentes não confirmada.
+- Priorizar fechamento de uma fatia jogável completa: testes integrados de sessão, importação privada sem spoilers, UX e regras oficiais; não confundir quantidade de componentes com homologação.

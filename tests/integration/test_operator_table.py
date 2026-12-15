@@ -67,3 +67,38 @@ def test_table_pending_and_printed_profile(tmp_path):
         assert c.post(OP+'/present',headers=op,json=cmd(kind='recap',item_id=sid,revision=0)).status_code==403
         assert c.get(OP,headers=op).json()['pending']
         assert c.get('/operator/table').status_code==200
+
+
+def test_prepared_quest_reward_revealed_only_after_completion_and_claimed_once(tmp_path):
+    s=Settings(tmp_path/'table-reward.db');upgrade_database(s)
+    with client(s) as c:
+        h,v,w=setup(c);op=issue(c,h)
+        assert c.put(BASE+'/guided',headers=h,json=dict(world_id=w.rsplit('/',1)[1],actors=['hero'],context='Público',confirmed=True)).status_code==200
+        eid=c.post(w+'/story-events',headers=h,json=cmd(title='Evento',private_plan='PRIVATE_PLAN')).json()['event_id']
+        reward=dict(actor_id='hero',xp=3,source='merchant',item='map',quantity=1)
+        r=quest(c,h,w,objectives=['Concluir'],completion_paths=[dict(event_id=eid,objective=0)],planned_rewards=[reward]);assert r.status_code==201,r.text
+        qid=r.json()['quest_id'];path=w+'/quests/'+qid
+        assert c.get(OP,headers=op).json()['rewards']==[]
+        assert c.post(OP+'/claim-reward',headers=op,json=cmd(quest_id=qid,actor_id='hero',revision=1)).status_code==409
+        assert quest_command(c,h,path,1,'offer').status_code==200
+        assert quest_command(c,h,path,2,'accept').status_code==200
+        assert c.get(OP,headers=op).json()['rewards']==[]
+        assert c.post(w+'/story-events/'+eid+'/resolve',headers=h,json=cmd(decision='fire',private_result='Concluído')).status_code==200
+        data=c.get(OP,headers=op).json()
+        assert len(data['rewards'])==1
+        available=data['rewards'][0]
+        assert available['item']=='Mapa antigo' and available['xp']==3
+        assert 'source' not in available and 'PRIVATE_PLAN' not in str(data)
+        b=cmd(quest_id=qid,actor_id='hero',revision=available['revision'])
+        assert c.post(OP+'/claim-reward',headers=v,json=b).status_code==401
+        assert c.post(OP+'/claim-reward',headers=op,json=b|{'xp':999}).status_code==422
+        r=c.post(OP+'/claim-reward',headers=op,json=b);assert r.status_code==200,r.text
+        assert r.json()['total_xp']==3
+        assert c.post(OP+'/claim-reward',headers=op,json=b).json()['replayed']
+        assert c.post(OP+'/claim-reward',headers=op,json=b|{'request_id':cmd()['request_id']}).status_code==409
+        assert c.get(OP,headers=op).json()['rewards']==[]
+        from test_guided_effects import stock
+        assert stock(c,h,w,'hero','map')==1 and stock(c,h,w,'merchant','map')==0
+    with client(s) as c:
+        assert c.get(OP,headers=op).json()['party'][0]['xp']==3
+        assert c.get(OP,headers=op).json()['rewards']==[]

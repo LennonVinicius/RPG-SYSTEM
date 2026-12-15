@@ -12,7 +12,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from backend.director.live import HEADERS, ROOT, PublicSnapshot, Target, local_only, master, reply
 from backend.events.story import get as story_event
-from backend.world.sandbox import BASE, Identifier, Short, ResolvedAction, world, checked_uuid, previous_event, append_event
+from backend.world.sandbox import BASE, Identifier, Short, ResolvedAction, world, checked_uuid, previous_event, append_event, actor, item_name, MAX_QUANTITY
 
 router = APIRouter()
 PATH = BASE + '/{wid}/quests'
@@ -25,6 +25,35 @@ class CompletionPath(BaseModel):
     objective: int = Field(ge=0, lt=12)
 
 
+class PlannedReward(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True)
+    actor_id: Identifier
+    xp: int = Field(default=0, ge=0, le=100000)
+    source: Identifier | None = None
+    item: Identifier | None = None
+    quantity: int = Field(default=0, ge=0, le=MAX_QUANTITY)
+
+    @model_validator(mode='after')
+    def shape(self):
+        if self.quantity:
+            if not self.source or not self.item or self.source==self.actor_id:
+                raise ValueError('Reward needs a distinct source and item')
+        elif self.source is not None or self.item is not None:
+            raise ValueError('Unexpected stock fields')
+        if not self.xp and not self.quantity:
+            raise ValueError('Empty reward')
+        return self
+
+
+def validate_rewards(conn,wid,rewards):
+    for reward in rewards:
+        if actor(conn,wid,reward.actor_id).kind!='pc':
+            raise HTTPException(422,'Reward recipient must be a player')
+        if reward.quantity:
+            actor(conn,wid,reward.source)
+            item_name(conn,wid,reward.item)
+
+
 class Definition(BaseModel):
     model_config = ConfigDict(extra='forbid', strict=True)
     title: Short
@@ -33,9 +62,12 @@ class Definition(BaseModel):
     objectives: list[Line] = Field(min_length=1, max_length=12)
     prerequisite_id: Identifier | None = None
     completion_paths: list[CompletionPath] = Field(default_factory=list, max_length=8)
+    planned_rewards: list[PlannedReward] = Field(default_factory=list, max_length=12)
 
     @model_validator(mode='after')
     def distinct_paths(self):
+        if len({p.actor_id for p in self.planned_rewards})!=len(self.planned_rewards):
+            raise ValueError('One planned reward per character')
         if len({p.event_id for p in self.completion_paths})!=len(self.completion_paths):
             raise ValueError('Duplicate completion event')
         if any(p.objective>=len(self.objectives) for p in self.completion_paths):
@@ -114,6 +146,8 @@ def create(request: Request,wid: str,body: Create):
     proposed = {**body.model_dump(),'kind':'quest_create'}
     if not body.completion_paths:
         proposed.pop('completion_paths')
+    if not body.planned_rewards:
+        proposed.pop('planned_rewards')
     try:
         with request.app.state.engine.begin() as conn:
             master(conn,request);world(conn,wid)
@@ -126,6 +160,7 @@ def create(request: Request,wid: str,body: Create):
                 story_event(conn,wid,body.prerequisite_id)
             for path in body.completion_paths:
                 story_event(conn,wid,path.event_id)
+            validate_rewards(conn,wid,body.planned_rewards)
             qid = secrets.token_hex(16)
             definition = Definition.model_validate(body.model_dump(include=set(Definition.model_fields)))
             progress = [{'visible':False,'done':False} for _ in body.objectives]

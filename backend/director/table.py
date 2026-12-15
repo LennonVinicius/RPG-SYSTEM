@@ -9,12 +9,12 @@ from backend.director.live import ROOT, HEADERS, PublicSnapshot, reply
 from backend.director.guided import bound, config, pending, encode
 from backend.director.operator import status as operator_status, admin_row
 from backend.combat.tracker import sheet, combat
-from backend.campaigns.rewards import total_xp
-from backend.campaigns.quests import decode as quest_decode, public_entry
+from backend.campaigns.rewards import total_xp, Grant, grant_core, MAX_XP
+from backend.campaigns.quests import decode as quest_decode, public_entry, get as quest_get
 from backend.documents.handouts import decode as doc_decode, projection
 from backend.campaigns.sessions import Start, Finish, Summary, start_core, finish_core
 from backend.world.clock import current, time_info
-from backend.world.sandbox import ResolvedAction, Identifier, actor, checked_uuid, previous_event
+from backend.world.sandbox import ResolvedAction, Identifier, actor, checked_uuid, previous_event, qty, item_name, MAX_QUANTITY
 
 router=APIRouter()
 PATH='/api/v1/operator/table'
@@ -41,6 +41,30 @@ def journals(conn,wid):
     return quests,docs
 
 
+class Claim(ResolvedAction):
+    quest_id: Identifier
+    actor_id: Identifier
+    revision: int = Field(ge=1)
+
+
+def available_rewards(conn,wid,actors):
+    rows=conn.execute(text("SELECT id,definition,status,progress,revision FROM world_quests WHERE world_id=:w AND status='completed' ORDER BY id"),{'w':wid}).all()
+    claimed={(r.quest_id,r.actor_id) for r in conn.execute(text('SELECT quest_id,actor_id FROM world_rewards WHERE world_id=:w AND quest_id IS NOT NULL'),{'w':wid})}
+    result=[]
+    for row in rows:
+        q=quest_decode(row)
+        for reward in q['planned_rewards']:
+            aid=reward['actor_id']
+            if aid not in actors or (q['id'],aid) in claimed:
+                continue
+            if total_xp(conn,wid,aid)+reward['xp']>MAX_XP:
+                continue
+            if reward['quantity'] and (qty(conn,wid,reward['source'],reward['item'])<reward['quantity'] or qty(conn,wid,aid,reward['item'])+reward['quantity']>MAX_QUANTITY):
+                continue
+            result.append({'quest_id':q['id'],'revision':q['revision'],'quest':q['title'],'actor_id':aid,'actor':actor(conn,wid,aid).name,'xp':reward['xp'],'quantity':reward['quantity'],'item':item_name(conn,wid,reward['item']) if reward['quantity'] else None})
+    return result
+
+
 def table_view(conn,row,cfg):
     wid=row['world_id']
     party=[]
@@ -54,7 +78,7 @@ def table_view(conn,row,cfg):
     quests,docs=journals(conn,wid)
     fight=combat(conn,wid)
     return {'display_mode':cfg.display_mode,'party':party,'clock':time_info(current(conn,wid)[0]),
-            'session':active,'previous':previous,'quests':quests,'documents':docs,
+            'session':active,'previous':previous,'quests':quests,'documents':docs,'rewards':available_rewards(conn,wid,cfg.actors),
             'pending':bool(pending(row)),'combat_active':bool(fight and fight['active']),
             'output':operator_status(conn,admin_row(conn,row['session_id']))}
 
@@ -133,3 +157,28 @@ def present(request:Request,body:Present):
             return reply({'staged':True})
     except SQLAlchemyError:
         raise HTTPException(503,'Database unavailable') from None
+
+
+@router.post(PATH+'/claim-reward')
+def claim_reward(request:Request,body:Claim):
+    checked_uuid(body.request_id)
+    try:
+        with request.app.state.engine.begin() as conn:
+            row=bound(conn,request);wid=row['world_id'];cfg=config(row)
+            if body.actor_id not in cfg.actors:
+                raise HTTPException(403,'Actor not authorized')
+            q=quest_get(conn,wid,body.quest_id)
+            planned=next((x for x in q['planned_rewards'] if x['actor_id']==body.actor_id),None)
+            if q['status']!='completed' or planned is None or q['revision']!=body.revision:
+                raise HTTPException(409,'Reward not available')
+            grant=Grant(request_id=body.request_id,confirmed=True,quest_id=q['id'],reason='Recompensa preparada: '+q['title'],**planned)
+            proposed={**grant.model_dump(),'kind':'reward_grant'}
+            replay=previous_event(conn,wid,body.request_id,proposed)
+            if replay is not None:
+                return reply(replay)
+            fight=combat(conn,wid)
+            if pending(row) or (fight and fight['active']):
+                raise HTTPException(409,'Finish current action or combat first')
+            return reply(grant_core(conn,wid,grant,proposed))
+    except SQLAlchemyError:
+        raise HTTPException(503,'Reward not confirmed; retry same request') from None
