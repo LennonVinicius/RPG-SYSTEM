@@ -1,5 +1,6 @@
 """Prepared merchant catalog and direct tabletop transactions."""
 import hashlib
+import json
 from time import time
 from typing import Literal
 from fastapi import APIRouter, HTTPException, Request
@@ -57,17 +58,28 @@ def scope(conn,row,cfg):
     return visit,people,offers,token
 
 def view(conn,row,cfg):
-    from backend.director.table import table_view
+    from backend.director.guided import pending
+    from backend.combat.tracker import sheet
     visit,people,offers,token=scope(conn,row,cfg)
     wid=row['world_id']
+    stocks={}
+    for r in conn.execute(text("SELECT s.actor_id,s.item_id,s.quantity,i.name FROM world_inventory s JOIN world_items i ON i.world_id=s.world_id AND i.id=s.item_id WHERE s.world_id=:w AND s.actor_id IN (SELECT value FROM json_each(:ids)) AND s.quantity>0 ORDER BY i.name,i.id"),{'w':wid,'ids':json.dumps(sorted(set(cfg.actors)|{o.npc_id for o in offers}))}):
+        stocks.setdefault(r.actor_id,{})[r.item_id]=(r.quantity,r.name)
+    actors=[];party=[]
+    for aid in cfg.actors:
+        name=actor(conn,wid,aid).name
+        inventory=stocks.get(aid,{})
+        data=sheet(conn,wid,aid)
+        actors.append({'id':aid,'name':name,'coins':inventory.get('coin',(0,''))[0],'items':{k:v[0] for k,v in inventory.items()}})
+        party.append({'name':name,'inventory':[{'name':v[1],'quantity':v[0],'item_id':k} for k,v in inventory.items() if k!='coin'],'sheet':{k:data[k] for k in ('hp','max_hp','hero_points','conditions')} if data else None})
+    fight=combat(conn,wid)
     target='tv' if cfg.display_mode=='tv_projector' else 'projector'
     display=conn.execute(text('SELECT snapshot,revision FROM director_displays WHERE session_id=:s AND target=:t'),{'s':row['session_id'],'t':target}).one_or_none()
     return {'preview':public_row(display) if display and cfg.display_mode!='printed_tablet' else None,'token':token,'revision':row['revision'],'location':visit['name'] if visit else None,'display_mode':cfg.display_mode,
             'routes':travel_options(conn,wid,cfg.routes,row['revision']),'map_token':(exploration_view(conn,wid,cfg.exploration,cfg.actors) or {}).get('token'),
             'contacts':[p|{'shop':any(o.npc_id==p['id'] for o in offers)} for p in people],
-            'offers':[{'npc_id':o.npc_id,'item_id':o.item_id,'name':item_name(conn,wid,o.item_id),'buy_price':o.buy_price,'sell_price':o.sell_price,'available':qty(conn,wid,o.npc_id,o.item_id)>0} for o in offers],
-            'actors':[{'id':a,'name':actor(conn,wid,a).name,'coins':qty(conn,wid,a,'coin'),'items':{r.item_id:r.quantity for r in conn.execute(text('SELECT item_id,quantity FROM world_inventory WHERE world_id=:w AND actor_id=:a AND quantity>0'),{'w':wid,'a':a})}} for a in cfg.actors],
-            'table':table_view(conn,row,cfg)}
+            'offers':[{'npc_id':o.npc_id,'item_id':o.item_id,'name':item_name(conn,wid,o.item_id),'buy_price':o.buy_price,'sell_price':o.sell_price,'available':stocks.get(o.npc_id,{}).get(o.item_id,(0,''))[0]>0} for o in offers],
+            'actors':actors,'table':{'party':party,'pending':bool(pending(row)),'combat_active':bool(fight and fight['active'])}}
 
 class Show(BaseModel):
     model_config=ConfigDict(extra='forbid',strict=True)

@@ -28,4 +28,6 @@ jobs:
       - run: node --check frontend/demo/operator-sound.js
       - run: node --check frontend/demo/soundscape.js
       - run: node --check frontend/demo/desk.js
+      - run: node --check frontend/demo/live.js
+      - run: node --test tests/frontend/display-cache.test.cjs
       - run: node --test tests/frontend/navigation.test.cjs tests/frontend/floor.test.cjs tests/frontend/guided-admin.test.cjs
