@@ -27,5 +27,5 @@
  async function act(fn){if(busy||!token)return;busy=true;controls();try{await fn();}catch(e){if(e.status===401){token=null;state=null;render();}status('Operação não confirmada: '+e.message);}finally{busy=false;controls();}}
  function submit(path,body){remember({credential:token,path,body:{...body,request_id:crypto.randomUUID(),confirmed:true}});return send();}
  el('start').onclick=()=>act(()=>submit('/table/start',{}));el('end').onclick=()=>act(()=>submit('/table/finish',{session_id:state.session.id,public_summary:el('summary').value}));el('retry').onclick=()=>act(send);el('refresh').onclick=()=>act(refresh);el('summary').oninput=controls;
- if(token)act(refresh);else status('Abra o acesso autorizado do operador.');controls();
+ if(token){el('sound-link').href='/operator/sound#'+encodeURIComponent(token);act(refresh);}else status('Abra o acesso autorizado do operador.');controls();
 })();

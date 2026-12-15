@@ -33,7 +33,7 @@
   el('roll').onclick=()=>act(async()=>{state=await api('/roll','POST',{...step(),confirmed:true,roll:{...state.pending.plan.test,initial:faces('initial'),extra:faces('extra')}});clearDraft();render();status('Resultado calculado.');});
   for(const t of ['tv','projector'])el('map-'+t).onclick=()=>act(async()=>{await api('/map','POST',{token:state.exploration.token,target:t,confirmed:true});status('Mapa publicado.');});
   el('stage-event').onclick=()=>act(async()=>{await api('/announcement','POST',{revision:state.revision,sequence:state.history.at(-1).sequence,confirmed:true});status('Acontecimento liberado. Publique pelo controle de exibições.');});
-  if(token)act(refresh);else render();
+  if(token){el('sound-link').href='/operator/sound#'+encodeURIComponent(token);act(refresh);}else render();
  }
  if(!token)status('Abra o acesso autorizado antes de continuar.');controls();
 })();

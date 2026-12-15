@@ -1,7 +1,7 @@
 "use strict";
 (() => {
  const el=id=>document.getElementById(id),base='/api/v1/operator/soundtracks';let token=null,tracks=[],epoch=0,checking=false;
- try{token=sessionStorage.getItem('bebox-operator-v1');}catch{}
+ try{const supplied=location.hash.slice(1);if(supplied){history.replaceState(null,'',location.pathname);token=decodeURIComponent(supplied);sessionStorage.setItem('bebox-operator-v1',token);}else token=sessionStorage.getItem('bebox-operator-v1');}catch{}
  const channels={};const status=s=>el('status').textContent=s;
  for(const [key,label,volume] of [['music','Música',35],['ambient','Ambiente',45],['effect','Efeitos',70]]){
   const box=document.createElement('section');box.className='card stack';box.innerHTML='<h2>'+label+'</h2><label>Faixa<select></select></label><label>Volume<input type="range" min="0" max="100" value="'+volume+'"></label><div class="buttons"><button>Reproduzir</button><button>Parar</button></div><p aria-live="polite"></p>';

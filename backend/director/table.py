@@ -12,7 +12,7 @@ from backend.combat.tracker import sheet, combat
 from backend.campaigns.rewards import total_xp
 from backend.campaigns.quests import decode as quest_decode, public_entry
 from backend.documents.handouts import decode as doc_decode, projection
-from backend.campaigns.sessions import Start, Finish, start_core, finish_core
+from backend.campaigns.sessions import Start, Finish, Summary, start_core, finish_core
 from backend.world.clock import current, time_info
 from backend.world.sandbox import ResolvedAction, Identifier, actor, checked_uuid, previous_event
 
@@ -22,7 +22,7 @@ PATH='/api/v1/operator/table'
 
 class End(ResolvedAction):
     session_id:str=Field(min_length=36,max_length=36)
-    public_summary:str=Field(min_length=1,max_length=1500)
+    public_summary:Summary
 
 
 class Present(ResolvedAction):
