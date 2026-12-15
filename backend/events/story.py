@@ -13,6 +13,7 @@ from backend.world.clock import current as clock, MAX_MINUTE
 from backend.world.journey import active
 from backend.world.sandbox import BASE, Identifier, ResolvedAction, Short, actor, world, checked_uuid, previous_event, append_event
 from backend.world.actions import Observation
+from backend.events import timed
 
 router = APIRouter()
 PATH = BASE + '/{wid}/story-events'
@@ -91,10 +92,11 @@ def listing(request: Request, wid: str):
         visit = active(conn,wid)
         states = statuses(conn,wid)
         events = []
+        scheduled = timed.authorized(conn,wid)
         for eid in states:
             event = get(conn,wid,eid)
             reasons = blockers(event,minute,visit,states)
-            events.append({**event,'eligible':not reasons,'blockers':reasons})
+            events.append({**event,'eligible':not reasons,'blockers':reasons,'timed_authorized':eid in scheduled})
         return reply({'minute':minute,'events':sorted(events,key=lambda e:(not e['eligible'],e['title'],e['id']))})
 
 
@@ -148,5 +150,17 @@ def resolve(request: Request, wid: str, eid: Identifier, body: Resolve):
             if changed.rowcount != 1:
                 raise HTTPException(409,'Story event already resolved')
             return reply(append_event(conn,wid,body.request_id,{'kind':'story_event_resolve','request':proposed,'result':{'event_id':eid,'status':status,'minute':minute}},observations))
+    except SQLAlchemyError:
+        raise HTTPException(503,'Database unavailable; retry with same request id') from None
+
+
+@router.post(PATH+'/{eid}/timed')
+def authorize_timed(request:Request,wid:str,eid:Identifier,body:timed.Authorization):
+    local_only(request)
+    try:
+        with request.app.state.engine.begin() as conn:
+            master(conn,request)
+            world(conn,wid)
+            return reply(timed.configure(conn,wid,eid,body))
     except SQLAlchemyError:
         raise HTTPException(503,'Database unavailable; retry with same request id') from None
