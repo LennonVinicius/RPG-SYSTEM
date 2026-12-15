@@ -1,5 +1,6 @@
 """Prepared merchant catalog and direct tabletop transactions."""
 import hashlib
+from time import time
 from typing import Literal
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse
@@ -64,8 +65,8 @@ def view(conn,row,cfg):
     return {'preview':public_row(display) if display and cfg.display_mode!='printed_tablet' else None,'token':token,'revision':row['revision'],'location':visit['name'] if visit else None,'display_mode':cfg.display_mode,
             'routes':travel_options(conn,wid,cfg.routes,row['revision']),'map_token':(exploration_view(conn,wid,cfg.exploration,cfg.actors) or {}).get('token'),
             'contacts':[p|{'shop':any(o.npc_id==p['id'] for o in offers)} for p in people],
-            'offers':[{'npc_id':o.npc_id,'item_id':o.item_id,'name':item_name(conn,wid,o.item_id),'buy_price':o.buy_price,'sell_price':o.sell_price} for o in offers],
-            'actors':[{'id':a,'name':actor(conn,wid,a).name,'coins':qty(conn,wid,a,'coin')} for a in cfg.actors],
+            'offers':[{'npc_id':o.npc_id,'item_id':o.item_id,'name':item_name(conn,wid,o.item_id),'buy_price':o.buy_price,'sell_price':o.sell_price,'available':qty(conn,wid,o.npc_id,o.item_id)>0} for o in offers],
+            'actors':[{'id':a,'name':actor(conn,wid,a).name,'coins':qty(conn,wid,a,'coin'),'items':{r.item_id:r.quantity for r in conn.execute(text('SELECT item_id,quantity FROM world_inventory WHERE world_id=:w AND actor_id=:a AND quantity>0'),{'w':wid,'a':a})}} for a in cfg.actors],
             'table':table_view(conn,row,cfg)}
 
 class Show(BaseModel):
@@ -155,7 +156,8 @@ def deal(request:Request,body:Deal):
             move_stock(conn,wid,seller,buyer,body.item_id,body.quantity)
             name=item_name(conn,wid,body.item_id)
             line=f"{actor(conn,wid,buyer).name} comprou {body.quantity} × {name} de {actor(conn,wid,seller).name} por {total} moedas."
-            result={'success':True,'total':total,'item':name,'quantity':body.quantity,'direction':body.direction,'coins':qty(conn,wid,body.actor_id,'coin')}
+            coins=qty(conn,wid,body.actor_id,'coin')
+            result={'success':True,'total':total,'item':name,'quantity':body.quantity,'direction':body.direction,'coins':coins,'balance_before':coins+(total if body.direction=='buy' else -total),'trade_at':int(time())}
             # Keep a currently displayed shop's public product list up to date.
             target='tv' if cfg.display_mode=='tv_projector' else 'projector'
             current=conn.execute(text('SELECT snapshot FROM director_displays WHERE session_id=:s AND target=:t'),{'s':row['session_id'],'t':target}).scalar_one_or_none()

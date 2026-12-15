@@ -27,4 +27,5 @@ jobs:
           node-version: '22'
       - run: node --check frontend/demo/operator-sound.js
       - run: node --check frontend/demo/soundscape.js
+      - run: node --check frontend/demo/desk.js
       - run: node --test tests/frontend/navigation.test.cjs tests/frontend/floor.test.cjs tests/frontend/guided-admin.test.cjs
