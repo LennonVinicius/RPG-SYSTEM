@@ -15,13 +15,13 @@ from backend.cinema.library import get as get_scene
 from backend.director.live import ROOT, HEADERS, Target, Snapshot, local_only, master, reply
 from backend.intelligence import ollama
 from backend.memory.retrieval import retrieve
-from backend.memory import needs, rumors
+from backend.memory import needs, rumors, goals
 from backend.memory.social import SocialChange, relationship, mood_state, validate_pair, apply_change
 from backend.laboratory.actor import NPCReply, check_reply
 from backend.world.sandbox import BASE, Identifier, ResolvedAction, actor, world, checked_uuid, previous_event, append_event
 
 router = APIRouter()
-PROMPT = Path(__file__).resolve().parents[1] / 'intelligence/prompts/npc_actor/v006.txt'
+PROMPT = Path(__file__).resolve().parents[1] / 'intelligence/prompts/npc_actor/v007.txt'
 PATH = BASE + '/{wid}/actors/{aid}'
 
 
@@ -87,10 +87,13 @@ def context(conn, wid, aid, body):
     need_state = needs.state(conn,wid,aid)
     if need_state['enabled']:
         data['necessidades'] = need_state['needs']
+    personal_goals=goals.actor_context(conn,wid,aid)
+    if personal_goals:
+        data['objetivos_pessoais']=personal_goals
     messages = [{'role': 'system', 'content': PROMPT.read_text(encoding='utf-8').strip()},
                 {'role': 'user', 'content': json.dumps(data, ensure_ascii=False)}]
     token = hashlib.sha256(json.dumps([wid, aid, speaker.id, template, profile['revision'], social['revision'], emotion['revision'], need_state['revision'], messages], ensure_ascii=False).encode()).hexdigest()
-    return {'prompt_version': 'npc_actor/v006', 'context_token': token, 'messages': messages}, {**profile, 'id': aid}
+    return {'prompt_version': 'npc_actor/v007', 'context_token': token, 'messages': messages}, {**profile, 'id': aid}
 
 
 @router.get('/studio/world-dialogue', include_in_schema=False)
@@ -268,5 +271,26 @@ def relay_rumor(request: Request,wid: str,aid: str,body: rumors.Relay):
             master(conn,request)
             npc(conn,wid,aid)
             return reply(rumors.relay(conn,wid,aid,body))
+    except SQLAlchemyError:
+        raise HTTPException(503,'Database unavailable; retry with same request id') from None
+
+
+@router.get(PATH+'/goals')
+def npc_goals(request:Request,wid:str,aid:str):
+    local_only(request)
+    with request.app.state.engine.connect() as conn:
+        master(conn,request)
+        npc(conn,wid,aid)
+        return reply(goals.listing(conn,wid,aid))
+
+
+@router.post(PATH+'/goals',status_code=201)
+def create_goal(request:Request,wid:str,aid:str,body:goals.Create):
+    local_only(request)
+    try:
+        with request.app.state.engine.begin() as conn:
+            master(conn,request)
+            npc(conn,wid,aid)
+            return reply(goals.create(conn,wid,aid,body),201)
     except SQLAlchemyError:
         raise HTTPException(503,'Database unavailable; retry with same request id') from None
