@@ -149,6 +149,11 @@ def script():
     return FileResponse(ROOT / "live.js", headers=HEADERS)
 
 
+@router.get("/live/assets/floor.js", include_in_schema=False)
+def floor_script():
+    return FileResponse(ROOT / "floor.js", headers=HEADERS)
+
+
 @router.post("/api/v1/director/sessions", status_code=201)
 def create_session(request: Request, body: Empty):
     local_only(request)

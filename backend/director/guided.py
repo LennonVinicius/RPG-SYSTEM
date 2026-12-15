@@ -35,6 +35,7 @@ class Config(Strict):
     scene:Literal['tavern','bakery','forest','camp','ruins']='tavern'
     opportunities:list[Opportunity]=Field(default_factory=list,max_length=40)
     exploration:Exploration|None=None
+    display_mode:Literal['tv_projector','printed_tablet','projector_only']='tv_projector'
 
 
 class Configure(Config):
@@ -130,6 +131,7 @@ def public(conn,row):
     cfg=config(row)
     return {'revision':row['revision'],'context':cfg.context,'actors':[{'id':aid,'name':actor(conn,row['world_id'],aid).name} for aid in cfg.actors],
             'opportunities':[public_opportunity(x) for x in cfg.opportunities]+[x['public'] for x in movement_options(conn,row['world_id'],cfg.exploration,cfg.actors)],
+            'display_mode':cfg.display_mode,
             'exploration':exploration_view(conn,row['world_id'],cfg.exploration,cfg.actors),
             'pending':pending(row),'history':history(conn,row['world_id'])}
 
@@ -215,6 +217,8 @@ def send_map(request:Request,body:MapDispatch):
     try:
         with request.app.state.engine.begin() as conn:
             row=bound(conn,request);cfg=config(row)
+            if cfg.display_mode=='printed_tablet' or (cfg.display_mode=='projector_only' and body.target!='projector'):
+                raise HTTPException(403,'Display not enabled for this configuration')
             return reply(publish_map(conn,row,cfg.exploration,cfg.actors,body.token,body.target))
     except SQLAlchemyError:
         raise HTTPException(503,'Database unavailable; refresh map') from None
@@ -310,7 +314,8 @@ def finish_action(conn,row,body,narration):
     append_event(conn,wid,body.request_id,payload,{p['actor_id']:narration.narration})
     snapshot=PublicSnapshot(scene=config(row).scene,kind='dialogue',line=narration.narration,
         content={'name':'Narração atual','npc':narration.speaker,'items':[]})
-    handoff=encode({'title':'Narração atual','targets':['tv','projector'],'snapshot':snapshot.model_dump(exclude_none=True)})
+    targets={'tv_projector':['tv'],'projector_only':['projector'],'printed_tablet':[]}[config(row).display_mode]
+    handoff=encode({'title':'Narração atual','targets':targets,'snapshot':snapshot.model_dump(exclude_none=True)}) if targets else None
     conn.execute(text("UPDATE director_operators SET handoff=:h,used='[]',revision=revision+1 WHERE session_id=:sid"),
         {'sid':row['session_id'],'h':handoff})
     return save(conn,row,None)
