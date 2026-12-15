@@ -132,3 +132,42 @@ def test_offensive_ability_validates_dice_and_combined_hero_cost(tmp_path):
         assert next(x for x in c.get(fight,headers=h).json()['actors'] if x['id']=='merchant')['sheet']['hp']==5
     with client(s) as c:
         assert next(x for x in c.get(OP,headers=op).json()['participants'] if x['id']=='hero')['sheet']['hero_points']==0
+
+
+def test_transformation_restores_only_attributes_and_preserves_resources(tmp_path):
+    s=Settings(tmp_path/'form.db');upgrade_database(s)
+    with client(s) as c:
+        h,v,w=setup(c);op=issue(c,h);fight=w+'/combat'
+        base={'Teimosia':5,'Confusão':2}
+        assert c.put(fight+'/sheets/hero',headers=h,json=dict(revision=0,hp=5,max_hp=5,hero_points=2,attributes=base)).status_code==200
+        assert c.put(fight+'/sheets/merchant',headers=h,json=dict(revision=0,hp=5,max_hp=5)).status_code==200
+        rule=dict(actor_id='hero',name='Forma de ensaio',attributes={'Teimosia':2,'Confusão':5},hero_cost=1)
+        cfg=dict(world_id=w.rsplit('/',1)[1],actors=['hero'],context='Público',combat_access=dict(npcs=['merchant'],defeat_condition='Derrotado',transformations=[rule]),confirmed=True)
+        assert c.put(BASE+'/guided',headers=h,json=cfg).status_code==200
+        assert c.post(fight+'/start',headers=h,json=cmd(revision=0,name='Encontro',participants=[dict(actor_id='hero',initiative=2),dict(actor_id='merchant',initiative=1)])).status_code==200
+        d=c.get(OP,headers=op).json()
+        assert d['form_options'][0]['attributes']==rule['attributes']
+        b=cmd(revision=1,actor_id='hero',operation='transform')
+        assert c.post(OP+'/form',headers=v,json=b).status_code==401
+        assert c.post(OP+'/form',headers=op,json=b|{'actor_id':'merchant'}).status_code==403
+        assert c.post(OP+'/form',headers=op,json=b|{'attributes':{'Confusão':99}}).status_code==422
+        r=c.post(OP+'/form',headers=op,json=b);assert r.status_code==200,r.text
+        assert r.json()['attributes']==rule['attributes'] and r.json()['hero_points']==1
+        assert c.post(OP+'/form',headers=op,json=b).json()['replayed']
+        assert c.post(OP+'/form',headers=op,json=cmd(revision=2,actor_id='hero',operation='revert')).status_code==409
+        assert c.post(OP+'/advance',headers=op,json=cmd(revision=2)).status_code==200
+        assert c.post(fight+'/command',headers=h,json=cmd(revision=3,operation='health',actor_id='hero',delta=-2)).status_code==200
+        assert c.post(OP+'/advance',headers=op,json=cmd(revision=4)).status_code==200
+    with client(s) as c:
+        d=c.get(OP,headers=op).json()
+        assert d['form_options'][0]['operation']=='revert'
+        assert next(x for x in d['participants'] if x['id']=='hero')['form']['attributes']==rule['attributes']
+        r=c.post(OP+'/form',headers=op,json=cmd(revision=5,actor_id='hero',operation='revert'));assert r.status_code==200,r.text
+        assert r.json()['attributes']==base and r.json()['hero_points']==1
+        assert c.post(OP+'/advance',headers=op,json=cmd(revision=6)).status_code==200
+        assert c.post(OP+'/advance',headers=op,json=cmd(revision=7)).status_code==200
+        r=c.post(OP+'/form',headers=op,json=cmd(revision=8,actor_id='hero',operation='transform'));assert r.status_code==200,r.text
+        assert c.post(fight+'/command',headers=h,json=cmd(revision=9,operation='end')).status_code==200
+        s2=next(x for x in c.get(fight,headers=h).json()['actors'] if x['id']=='hero')['sheet']
+        assert s2['attributes']==base and s2['hp']==3 and s2['hero_points']==0
+        assert c.get(OP,headers=op).json()['form_options']==[]

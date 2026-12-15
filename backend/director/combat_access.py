@@ -1,11 +1,11 @@
 """Private combat disclosure policy. Only chosen NPC identities are revealed."""
-from typing import Literal
+from typing import Literal, Annotated
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import text
 from backend.inventory.equipment import Ability
 from fastapi import HTTPException
 from backend.combat.tracker import Label
-from backend.world.sandbox import Identifier, actor
+from backend.world.sandbox import Identifier, Short, actor
 
 
 class HealingTest(BaseModel):
@@ -56,6 +56,14 @@ class OffensiveAbility(BaseModel):
     test:HealingTest
 
 
+class Transformation(BaseModel):
+    model_config=ConfigDict(extra='forbid',strict=True)
+    actor_id:Identifier
+    name:Short
+    attributes:dict[Label,Annotated[int,Field(ge=0,le=100)]]=Field(min_length=1,max_length=12)
+    hero_cost:Literal[0,1]=0
+
+
 class CombatAccess(BaseModel):
     model_config=ConfigDict(extra='forbid',strict=True)
     npcs:list[Identifier]=Field(default_factory=list,max_length=20)
@@ -63,6 +71,7 @@ class CombatAccess(BaseModel):
     healing:list[HealingAbility]=Field(default_factory=list,max_length=30)
     conditions:list[ConditionAbility]=Field(default_factory=list,max_length=30)
     offensive:list[OffensiveAbility]=Field(default_factory=list,max_length=30)
+    transformations:list[Transformation]=Field(default_factory=list,max_length=12)
 
 
 def validate_access(conn,wid,cfg,players=()):
@@ -84,3 +93,8 @@ def validate_access(conn,wid,cfg,players=()):
     for rule in cfg.conditions:
         if rule.condition.strip().casefold() in {cfg.defeat_condition.strip().casefold(),'para baixo'}:
             raise HTTPException(422,'A condition ability cannot assign defeat')
+    if len({r.actor_id for r in cfg.transformations})!=len(cfg.transformations):
+        raise HTTPException(422,'One transformation per player')
+    for rule in cfg.transformations:
+        if rule.actor_id not in players or actor(conn,wid,rule.actor_id).kind!='pc':
+            raise HTTPException(422,'Transformation requires an authorized player')

@@ -231,6 +231,19 @@ def expire_conditions(conn, wid, state, completed_actor=None, ending=False):
     return [{'actor_id':e['actor_id'],'condition':e['condition']} for e in expired]
 
 
+def restore_form(conn,wid,state,aid):
+    form=state.get('forms',{}).get(aid)
+    if form is None:
+        raise HTTPException(409,'No active transformation')
+    old=sheet(conn,wid,aid)
+    values={k:v for k,v in old.items() if k!='revision'}
+    values['attributes']=form['original_attributes']
+    save_sheet(conn,wid,aid,Sheet.model_validate(values),old['revision'])
+    del state['forms'][aid]
+    if not state['forms']:
+        state.pop('forms')
+
+
 class TimedCondition(ResolvedAction):
     revision: int = Field(ge=1)
     actor_id: Identifier
@@ -302,6 +315,8 @@ def command(request: Request, wid: str, body: Command):
                     state['round'] += 1
             elif op == 'end':
                 expired = expire_conditions(conn, wid, state, ending=True)
+                for aid in list(state.get('forms',{})):
+                    restore_form(conn,wid,state,aid)
                 state['active'] = False
             else:
                 if body.actor_id not in [p['actor_id'] for p in state['order']]:

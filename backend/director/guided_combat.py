@@ -12,7 +12,7 @@ from pydantic import Field, model_validator
 from typing import Literal
 from backend.world.sandbox import Identifier
 from backend.rules.dice import Roll, evaluate
-from backend.combat.tracker import Sheet, save_sheet, check_hero, mark_hero
+from backend.combat.tracker import Sheet, save_sheet, check_hero, mark_hero, restore_form
 from backend.director.combat_access import get_ability
 
 router=APIRouter()
@@ -25,6 +25,12 @@ class Attack(ResolvedAction, AttackInput):
 
 class Advance(ResolvedAction):
     revision:int=Field(ge=1)
+
+
+class FormChange(ResolvedAction):
+    revision:int=Field(ge=1)
+    actor_id:Identifier
+    operation:Literal['transform','revert']
 
 
 class Hero(ResolvedAction):
@@ -111,10 +117,30 @@ def offensive_options(conn,wid,cfg,state):
     return [{'id':r.ability_id,'name':get_ability(conn,wid,aid,r.ability_id).name,'test':r.test.model_dump(),'targets':targets} for r in cfg.combat_access.offensive if r.actor_id==aid]
 
 
+def form_options(conn,wid,cfg,state):
+    aid=state['order'][state['index']]['actor_id']
+    if aid not in cfg.actors or 'form' in state.get('hero_uses',{}).get(aid,[]):
+        return []
+    active=state.get('forms',{}).get(aid)
+    if active:
+        return [{'actor_id':aid,'operation':'revert','name':active['name'],'hero_cost':0}]
+    rule=next((x for x in cfg.combat_access.transformations if x.actor_id==aid),None)
+    if rule is None:
+        return []
+    profile=sheet(conn,wid,aid)
+    if not profile or any(c.strip().casefold()=='para baixo' for c in profile['conditions']):
+        return []
+    if not set(rule.attributes)<=set(profile['attributes']):
+        return []
+    if rule.hero_cost and (profile['hero_points']<1 or 'activate' in state.get('hero_uses',{}).get(aid,[])):
+        return []
+    return [{'actor_id':aid,'operation':'transform','name':rule.name,'hero_cost':rule.hero_cost,'attributes':rule.attributes}]
+
+
 def view(conn,row,cfg):
     wid=row['world_id'];state=combat(conn,wid)
     if not state or not state['active']:
-        return {'active':False,'participants':[],'turn':None,'revision':None,'round':None,'blocked':False,'hero_options':[],'offensive_options':[]}
+        return {'active':False,'participants':[],'turn':None,'revision':None,'round':None,'blocked':False,'hero_options':[],'offensive_options':[],'form_options':[]}
     visible=allowed(cfg);participants=[]
     for p in state['order']:
         aid=p['actor_id']
@@ -125,11 +151,13 @@ def view(conn,row,cfg):
         if aid in cfg.actors:
             s=sheet(conn,wid,aid)
             public['sheet']={k:s[k] for k in ('hp','max_hp','hero_points','conditions')}
+            if aid in state.get('forms',{}):
+                public['form']={'name':state['forms'][aid]['name'],'attributes':s['attributes']}
         participants.append(public)
     aid=state['order'][state['index']]['actor_id']
     return {'active':True,'participants':participants,'turn':aid if aid in visible else None,
             'revision':state['revision'],'round':state['round'],'blocked':bool(pending(row)),
-            'hero_options':hero_options(conn,wid,cfg,state),'offensive_options':offensive_options(conn,wid,cfg,state)}
+            'hero_options':hero_options(conn,wid,cfg,state),'offensive_options':offensive_options(conn,wid,cfg,state),'form_options':form_options(conn,wid,cfg,state)}
 
 
 @router.get('/operator/combat',include_in_schema=False)
@@ -321,3 +349,47 @@ def apply_condition(conn,row,cfg,current,body,proposed,option,profile,target,cal
     recorded=append_event(conn,wid,body.request_id,{'kind':'combat','request':proposed,'result':result},{body.actor_id:line,body.target_id:line})
     handoff(conn,row,cfg,line,'Resultado da proeza')
     return recorded
+
+
+@router.post(PATH+'/form')
+def change_form(request:Request,body:FormChange):
+    checked_uuid(body.request_id)
+    proposed={'operation':'guided_form_change',**body.model_dump()}
+    try:
+        with request.app.state.engine.begin() as conn:
+            row,cfg=access(conn,request,True);wid=row['world_id']
+            if body.actor_id not in cfg.actors:
+                raise HTTPException(403,'Actor not authorized')
+            replay=previous_event(conn,wid,body.request_id,proposed)
+            if replay is not None:
+                return reply(replay)
+            current=combat(conn,wid)
+            if not current or not current['active'] or current['revision']!=body.revision:
+                raise HTTPException(409,'Combat changed')
+            option=next((x for x in form_options(conn,wid,cfg,current) if x['actor_id']==body.actor_id and x['operation']==body.operation),None)
+            if option is None:
+                raise HTTPException(409,'Transformation unavailable')
+            state={k:v for k,v in current.items() if k!='revision'}
+            aid=body.actor_id
+            if body.operation=='revert':
+                restore_form(conn,wid,state,aid)
+            else:
+                old=check_hero(conn,wid,current,aid,'activate') if option['hero_cost'] else sheet(conn,wid,aid)
+                values={k:v for k,v in old.items() if k!='revision'}
+                state.setdefault('forms',{})[aid]={'name':option['name'],'original_attributes':old['attributes'].copy()}
+                values['attributes']={**old['attributes'],**option['attributes']}
+                values['hero_points']-=option['hero_cost']
+                if option['hero_cost']:
+                    mark_hero(state,aid,'activate')
+                save_sheet(conn,wid,aid,Sheet.model_validate(values),old['revision'])
+            mark_hero(state,aid,'form')
+            save_combat(conn,wid,state,body.revision)
+            name=actor(conn,wid,aid).name
+            line=(f'{name} assumiu {option["name"]}.' if body.operation=='transform' else f'{name} retornou à forma original.')[:500]
+            profile=sheet(conn,wid,aid)
+            result={'revision':body.revision+1,'form':option['name'] if body.operation=='transform' else None,'attributes':profile['attributes'],'hero_points':profile['hero_points'],'line':line}
+            recorded=append_event(conn,wid,body.request_id,{'kind':'combat','request':proposed,'result':result},{aid:line})
+            handoff(conn,row,cfg,line,'Transformação')
+            return reply(recorded)
+    except SQLAlchemyError:
+        raise HTTPException(503,'Database unavailable; retry same request id') from None
