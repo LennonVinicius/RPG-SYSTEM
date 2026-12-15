@@ -16,9 +16,12 @@ def run(*args):
 
 def main():
     parser = argparse.ArgumentParser(description="Bebox RPG development")
-    parser.add_argument("command", choices=["setup", "init-db", "test", "start", "backup-db"])
+    parser.add_argument("command", choices=["setup", "init-db", "test", "start", "backup-db", "restore-db"])
     parser.add_argument("destination", nargs="?")
+    parser.add_argument("restored_destination", nargs="?")
     args = parser.parse_args()
+    if args.restored_destination and args.command != "restore-db":
+        parser.error("Unexpected second path")
     if args.command == "setup":
         if sys.version_info[:2] != (3, 13):
             parser.error("Use Python 3.13 to create the environment")
@@ -35,6 +38,10 @@ def main():
         run("-m", "pytest", "-q")
     elif args.command == "start":
         run("-m", "uvicorn", "backend.main:app", "--host", "127.0.0.1", "--port", "8000")
+    elif args.command == "restore-db":
+        if not args.destination or not args.restored_destination:
+            parser.error("Provide backup source and NEW restored destination")
+        run("-m", "backend.cli", "restore-db", str(Path(args.destination).absolute()), str(Path(args.restored_destination).absolute()))
     else:
         if not args.destination:
             parser.error("Provide a backup destination")

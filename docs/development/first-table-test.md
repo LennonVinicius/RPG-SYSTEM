@@ -33,3 +33,6 @@ A execução padrão é loopback, sem acesso LAN. Para ensaio LAN confiável, se
  
 ## Evidência por cenário
 Registrar data, commit, configuração física, versão do Python, navegador, PASS/FAIL/BLOQUEADO, passos de reprodução, erro, consumo de RAM e observações. Não inserir nomes, segredos, tokens nem gravações reais no Git público. Registrar também dimensões físicas úteis da mesa, resolução do projetor, comprimento medido da referência, margem, rotação e espaço das miniaturas. A próxima etapa após a rodada curta é corrigir os bloqueadores e preparar o ensaio integral de cinco horas.
+
+## Ensaio de recuperação
+No banco sintético, criar uma ação pendente e um backup pela central privada /studio/recovery. Recuperar em arquivo novo com o servidor parado; selecionar o arquivo por BEBOX_DATABASE, reiniciar, emitir novos pareamentos e vincular o mesmo mundo. Verificar ação pendente, relógio, fichas, documentos, combate e dados audiovisuais armazenados. Os tokens anteriores devem falhar no banco restaurado. O banco original deve permanecer intacto. Ver docs/development/f15-recovery.md.
