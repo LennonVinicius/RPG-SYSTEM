@@ -14,7 +14,7 @@ from backend.world.sandbox import Identifier
 from backend.rules.dice import Roll, evaluate
 from backend.combat.tracker import Sheet, save_sheet, check_hero, mark_hero, restore_form
 from backend.director.combat_access import get_ability
-from backend.director import combat_movement
+from backend.director import combat_movement, bosses
 
 router=APIRouter()
 PATH='/api/v1/operator/combat'
@@ -161,7 +161,7 @@ def form_options(conn,wid,cfg,state):
 def view(conn,row,cfg):
     wid=row['world_id'];state=combat(conn,wid)
     if not state or not state['active']:
-        return {'active':False,'participants':[],'turn':None,'revision':None,'round':None,'blocked':False,'hero_options':[],'offensive_options':[],'form_options':[],'movement_options':[]}
+        return {'active':False,'participants':[],'turn':None,'revision':None,'round':None,'blocked':False,'hero_options':[],'offensive_options':[],'form_options':[],'movement_options':[],'boss_attack':None,'boss_turn':False}
     visible=allowed(cfg);participants=[]
     for p in state['order']:
         aid=p['actor_id']
@@ -174,11 +174,14 @@ def view(conn,row,cfg):
             public['sheet']={k:s[k] for k in ('hp','max_hp','hero_points','conditions')}
             if aid in state.get('forms',{}):
                 public['form']={'name':state['forms'][aid]['name'],'attributes':s['attributes']}
+        if aid in state.get('boss_phases',{}):
+            public['boss_phase']=state['boss_phases'][aid]['name']
         participants.append(public)
     aid=state['order'][state['index']]['actor_id']
     return {'active':True,'participants':participants,'turn':aid if aid in visible else None,
             'revision':state['revision'],'round':state['round'],'blocked':bool(pending(row)),
-            'hero_options':hero_options(conn,wid,cfg,state),'offensive_options':offensive_options(conn,wid,cfg,state),'form_options':form_options(conn,wid,cfg,state),'movement_options':[m for m,_,_ in combat_movement.candidates(conn,wid,cfg,state)]}
+            'hero_options':hero_options(conn,wid,cfg,state),'offensive_options':offensive_options(conn,wid,cfg,state),'form_options':form_options(conn,wid,cfg,state),'movement_options':[m for m,_,_ in combat_movement.candidates(conn,wid,cfg,state)],
+            'boss_attack':bosses.attack_option(conn,wid,cfg,state),'boss_turn':bosses.rule_for(cfg,aid) is not None}
 
 
 @router.get('/operator/combat',include_in_schema=False)
@@ -202,6 +205,8 @@ def public_result(result,replayed=False):
     public={k:result[k] for k in ('success','damage','defeat_required','remaining_magnificent','revision')}|{'replayed':replayed}
     if 'movement' in result:
         public['movement']=result['movement']
+    if 'boss_phase' in result:
+        public['boss_phase']=result['boss_phase']
     return public
 
 
@@ -234,6 +239,16 @@ def attack(request:Request,body:Attack):
                 return reply(public_result(replay,True))
             ability=None
             move=None
+            boss_attack=None
+            if bosses.rule_for(cfg,body.attacker_id):
+                current=combat(conn,wid)
+                if not current or not current['active'] or current['revision']!=body.revision or current['order'][current['index']]['actor_id']!=body.attacker_id:
+                    raise HTTPException(409,'Combat changed')
+                boss_attack=bosses.attack_option(conn,wid,cfg,current)
+                if boss_attack is None or body.target_id not in boss_attack['targets']:
+                    raise HTTPException(409,'Boss attack unavailable')
+                if body.ability_id or body.attack_base_pool is not None or body.attack_reroll is not None or {k:getattr(body.attack,k) for k in ('pool','difficulty','threshold')}!=boss_attack['test']:
+                    raise HTTPException(422,'Use current boss attack test')
             if body.ability_id is not None:
                 state=combat(conn,wid)
                 if not state or not state['active'] or state['revision']!=body.revision:
@@ -252,16 +267,17 @@ def attack(request:Request,body:Attack):
                     move=combat_movement.resolve(conn,wid,cfg,state,body.movement_id,body.ability_id,body.target_id)
                 elif body.movement_id is not None:
                     raise HTTPException(422,'Ability has no combined movement')
-            result=apply_attack_core(conn,wid,body,cfg.combat_access.defeat_condition,automatic=True,activate=ability is not None)
+            result=apply_attack_core(conn,wid,body,cfg.combat_access.defeat_condition,automatic=True,activate=ability is not None,
+                after_damage=lambda state,result:bosses.after_attack(conn,wid,cfg,body,state,result))
             if move is not None:
                 result['movement']=combat_movement.apply(conn,wid,cfg,move)
             a=actor(conn,wid,body.attacker_id).name;b=actor(conn,wid,body.target_id).name
-            line=(f'{a} usou {ability["name"]} contra {b}. ' if ability else f'{a} atacou {b}. ')+(f'Acertou e causou {result["damage"]} de dano.' if result['success'] else 'O ataque falhou.')
+            line=(f'{a} usou {ability["name"]} contra {b}. ' if ability else f'{a} usou {boss_attack["name"]} contra {b}. ' if boss_attack else f'{a} atacou {b}. ')+(f'Acertou e causou {result["damage"]} de dano.' if result['success'] else 'O ataque falhou.')
             if move is not None:
                 line+=f' Deslocamento para {result["movement"]["label"]} confirmado.'
             if result['defeat_required']:
                 line+=' O alvo foi derrotado.'
-            line=line[:500]
+            line=(line[:259]+' '+result['boss_phase']['narration'] if 'boss_phase' in result else line)[:500]
             append_event(conn,wid,body.request_id,{'kind':'combat','request':proposed,'result':result},{body.attacker_id:line,body.target_id:line})
             handoff(conn,row,cfg,line)
             return reply(public_result(result))

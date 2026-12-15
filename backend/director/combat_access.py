@@ -1,6 +1,6 @@
 """Private combat disclosure policy. Only chosen NPC identities are revealed."""
 from typing import Literal, Annotated
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator, StringConstraints
 from sqlalchemy import text
 from backend.inventory.equipment import Ability
 from fastapi import HTTPException
@@ -73,6 +73,34 @@ class MovementAbility(BaseModel):
     combine_attack:bool=False
 
 
+class BossAttack(BaseModel):
+    model_config=ConfigDict(extra='forbid',strict=True)
+    name:Short
+    test:HealingTest
+
+
+class BossPhase(BaseModel):
+    model_config=ConfigDict(extra='forbid',strict=True)
+    at_or_below_percent:int=Field(ge=1,le=99)
+    name:Short
+    narration:Annotated[str,StringConstraints(strip_whitespace=True,min_length=1,max_length=240)]
+    attack:BossAttack
+
+
+class Boss(BaseModel):
+    model_config=ConfigDict(extra='forbid',strict=True)
+    actor_id:Identifier
+    attack:BossAttack
+    phases:list[BossPhase]=Field(default_factory=list,max_length=5)
+
+    @model_validator(mode='after')
+    def ordered(self):
+        values=[p.at_or_below_percent for p in self.phases]
+        if values!=sorted(set(values),reverse=True):
+            raise ValueError('Boss thresholds must be distinct and descending')
+        return self
+
+
 class CombatAccess(BaseModel):
     model_config=ConfigDict(extra='forbid',strict=True)
     npcs:list[Identifier]=Field(default_factory=list,max_length=20)
@@ -82,6 +110,7 @@ class CombatAccess(BaseModel):
     offensive:list[OffensiveAbility]=Field(default_factory=list,max_length=30)
     transformations:list[Transformation]=Field(default_factory=list,max_length=12)
     movement:list[MovementAbility]=Field(default_factory=list,max_length=30)
+    bosses:list[Boss]=Field(default_factory=list,max_length=8)
 
 
 def validate_access(conn,wid,cfg,players=()):
@@ -122,3 +151,7 @@ def validate_access(conn,wid,cfg,players=()):
             raise HTTPException(422,'Combined movement requires a matching offensive authorization')
         if rule.required_equipment is not None:
             item_name(conn,wid,rule.required_equipment)
+    if len({r.actor_id for r in cfg.bosses})!=len(cfg.bosses):
+        raise HTTPException(422,'Duplicate boss authorization')
+    if any(r.actor_id not in cfg.npcs for r in cfg.bosses):
+        raise HTTPException(422,'Boss requires a revealed NPC')

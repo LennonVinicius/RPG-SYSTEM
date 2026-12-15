@@ -426,7 +426,7 @@ def preview_attack(request: Request, wid: str, body: AttackInput):
         return reply(result)
 
 
-def apply_attack_core(conn, wid, body, defeat_condition, automatic=False, activate=False):
+def apply_attack_core(conn, wid, body, defeat_condition, automatic=False, activate=False, after_damage=None):
     """Apply validated attack inside caller's transaction; caller records event."""
     current, target, result = attack_plan(conn, wid, body)
     if automatic:
@@ -456,6 +456,8 @@ def apply_attack_core(conn, wid, body, defeat_condition, automatic=False, activa
                 raise HTTPException(409, 'Condition limit reached')
             values['conditions'].append(defeat_condition)
         save_sheet(conn, wid, body.target_id, Sheet.model_validate(values), target['revision'])
+    if after_damage is not None:
+        after_damage(state,result)
     save_combat(conn, wid, state, body.revision)
     return {**result, 'combat_id':state['id'], 'revision':body.revision+1, 'defeat_condition':defeat_condition}
 
