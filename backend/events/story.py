@@ -149,7 +149,11 @@ def resolve(request: Request, wid: str, eid: Identifier, body: Resolve):
             changed = conn.execute(text("UPDATE world_story_events SET status=:s,resolved_minute=:m WHERE world_id=:w AND id=:id AND status='pending'"),{'s':status,'m':minute,'w':wid,'id':eid})
             if changed.rowcount != 1:
                 raise HTTPException(409,'Story event already resolved')
-            return reply(append_event(conn,wid,body.request_id,{'kind':'story_event_resolve','request':proposed,'result':{'event_id':eid,'status':status,'minute':minute}},observations))
+            result=append_event(conn,wid,body.request_id,{'kind':'story_event_resolve','request':proposed,'result':{'event_id':eid,'status':status,'minute':minute}},observations)
+            if status=='fired':
+                from backend.campaigns.quests import complete_for_event
+                complete_for_event(conn,wid,eid,body.request_id)
+            return reply(result)
     except SQLAlchemyError:
         raise HTTPException(503,'Database unavailable; retry with same request id') from None
 

@@ -120,6 +120,8 @@ def trigger(conn,wid,p):
         request={'kind':'story_event_resolve','event_id':rule.event_id,'decision':'fire','source_action':p['request_id'],'private_result':rule.private_result}
         result={'event_id':rule.event_id,'status':'fired','minute':minute}
         append_event(conn,wid,rid,{'kind':'story_event_resolve','request':request,'result':result},{o.actor_id:o.description for o in rule.observations})
+        from backend.campaigns.quests import complete_for_event
+        complete_for_event(conn,wid,rule.event_id,rid)
         return rule.announcement.model_dump() if rule.announcement else None
     return None
 

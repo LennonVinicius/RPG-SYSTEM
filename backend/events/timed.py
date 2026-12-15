@@ -73,5 +73,7 @@ def tick(conn,wid,minute,request_id):
         rid=str(uuid5(UUID(request_id),'timed-event:'+eid))
         request={'kind':'story_event_resolve','event_id':eid,'decision':'fire','source_clock':request_id,'private_result':rule.private_result}
         append_event(conn,wid,rid,{'kind':'story_event_resolve','request':request,'result':{'event_id':eid,'status':'fired','minute':minute}},{o.actor_id:o.description for o in rule.observations})
+        from backend.campaigns.quests import complete_for_event
+        complete_for_event(conn,wid,eid,rid)
         fired.append(eid)
     return fired

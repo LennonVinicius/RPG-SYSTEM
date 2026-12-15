@@ -136,6 +136,8 @@ class Package(Strict):
             seen.add(e.id)
         if any(x.prerequisite_id is not None and x.prerequisite_id not in events for x in [*self.quests,*self.documents]):
             raise ValueError('Unknown prerequisite')
+        if any(path.event_id not in events for q in self.quests for path in q.completion_paths):
+            raise ValueError('Unknown quest completion event')
         if any(r.actor_id not in actors or actors[r.actor_id].kind!='npc' for r in self.schedule.routines):
             raise ValueError('Routine must refer to an NPC')
         if any(o.kind=='purchase' for o in self.configuration.opportunities) and 'coin' not in items:
