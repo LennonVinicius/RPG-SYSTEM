@@ -38,6 +38,7 @@ from backend.events.automatic import router as automatic_router
 from backend.voice.soundscape import router as soundscape_router
 from backend.maps.floor_art import router as floor_art_router
 from backend.director.table import router as table_router
+from backend.campaigns.importer import router as importer_router
 from backend.core.database import make_engine, schema_ready
 
 logger = logging.getLogger("bebox")
@@ -90,6 +91,7 @@ def create_app(settings: Settings | None = None):
     app.include_router(soundscape_router)
     app.include_router(floor_art_router)
     app.include_router(table_router)
+    app.include_router(importer_router)
 
     @app.get("/health/live")
     def live():

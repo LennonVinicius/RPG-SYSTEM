@@ -264,8 +264,13 @@ def purchase(request: Request, wid: str, body: Purchase):
 
 
 def expected_quantity(conn, wid, aid, iid):
-    # The fixed sandbox seed is the only initial baseline. Do NOT use current stock.
-    expected = {('hero', 'coin'): 20, ('merchant', 'coin'): 100, ('merchant', 'map'): 1}.get((aid, iid), 0)
+    # Imported worlds use their immutable starting stock; legacy test worlds
+    # retain their original fixed seed. Never infer beliefs from current stock.
+    initial = conn.execute(text('SELECT initial_stock FROM world_campaign_imports WHERE world_id=:w'), {'w':wid}).scalar_one_or_none()
+    if initial is None:
+        expected = {('hero', 'coin'): 20, ('merchant', 'coin'): 100, ('merchant', 'map'): 1}.get((aid, iid), 0)
+    else:
+        expected = json.loads(initial).get(aid, {}).get(iid, 0)
     rows = conn.execute(text('SELECT e.payload FROM world_perceptions p JOIN world_events e ON e.world_id=p.world_id AND e.request_id=p.request_id WHERE p.world_id=:w AND p.actor_id=:a ORDER BY e.sequence'), {'w': wid, 'a': aid})
     for row in rows:
         event = json.loads(row.payload)
