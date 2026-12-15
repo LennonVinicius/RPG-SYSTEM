@@ -56,6 +56,28 @@ def listing(request: Request, wid: str):
         return reply([dict(r._mapping) for r in conn.execute(text('SELECT * FROM world_campaign_sessions WHERE world_id=:w ORDER BY number DESC'), {'w':wid})])
 
 
+def start_core(conn,wid,body,proposed):
+    if conn.execute(text('SELECT 1 FROM world_campaign_sessions WHERE world_id=:w AND ended_minute IS NULL'), {'w':wid}).scalar_one_or_none():
+        raise HTTPException(409,'Finish active session first')
+    number = conn.execute(text('SELECT coalesce(max(number),0)+1 FROM world_campaign_sessions WHERE world_id=:w'), {'w':wid}).scalar_one()
+    if number > 500:
+        raise HTTPException(409,'Campaign session limit reached')
+    minute = clock(conn,wid)[0]
+    conn.execute(text("INSERT INTO world_campaign_sessions VALUES (:w,:id,:n,:title,:m,NULL,'','')"), {'w':wid,'id':body.request_id,'n':number,'title':body.title,'m':minute})
+    return append_event(conn,wid,body.request_id,{'kind':'campaign_start','request':proposed,'result':{'session_id':body.request_id,'number':number,'minute':minute}},{})
+
+
+def finish_core(conn,wid,cid,body,proposed):
+    session = get(conn,wid,cid)
+    if session['ended_minute'] is not None:
+        raise HTTPException(409,'Session already finished')
+    minute = clock(conn,wid)[0]
+    changed = conn.execute(text('UPDATE world_campaign_sessions SET ended_minute=:m,public_summary=:summary,private_notes=:notes WHERE world_id=:w AND id=:id AND ended_minute IS NULL'), {'m':minute,'summary':body.public_summary,'notes':body.private_notes,'w':wid,'id':cid})
+    if changed.rowcount != 1:
+        raise HTTPException(409,'Session already finished')
+    return append_event(conn,wid,body.request_id,{'kind':'campaign_finish','request':proposed,'result':{'session_id':cid,'minute':minute}},{})
+
+
 @router.post(PATH, status_code=201)
 def start(request: Request, wid: str, body: Start):
     local_only(request); checked_uuid(body.request_id)
@@ -66,14 +88,7 @@ def start(request: Request, wid: str, body: Start):
             replay = previous_event(conn,wid,body.request_id,proposed)
             if replay is not None:
                 return reply(replay,201)
-            if conn.execute(text('SELECT 1 FROM world_campaign_sessions WHERE world_id=:w AND ended_minute IS NULL'), {'w':wid}).scalar_one_or_none():
-                raise HTTPException(409,'Finish active session first')
-            number = conn.execute(text('SELECT coalesce(max(number),0)+1 FROM world_campaign_sessions WHERE world_id=:w'), {'w':wid}).scalar_one()
-            if number > 500:
-                raise HTTPException(409,'Campaign session limit reached')
-            minute = clock(conn,wid)[0]
-            conn.execute(text("INSERT INTO world_campaign_sessions VALUES (:w,:id,:n,:title,:m,NULL,'','')"), {'w':wid,'id':body.request_id,'n':number,'title':body.title,'m':minute})
-            return reply(append_event(conn,wid,body.request_id,{'kind':'campaign_start','request':proposed,'result':{'session_id':body.request_id,'number':number,'minute':minute}},{}),201)
+            return reply(start_core(conn,wid,body,proposed),201)
     except SQLAlchemyError:
         raise HTTPException(503,'Database unavailable; retry with same request id') from None
 
@@ -88,14 +103,7 @@ def finish(request: Request, wid: str, cid: SessionId, body: Finish):
             replay = previous_event(conn,wid,body.request_id,proposed)
             if replay is not None:
                 return reply(replay)
-            session = get(conn,wid,cid)
-            if session['ended_minute'] is not None:
-                raise HTTPException(409,'Session already finished')
-            minute = clock(conn,wid)[0]
-            changed = conn.execute(text('UPDATE world_campaign_sessions SET ended_minute=:m,public_summary=:summary,private_notes=:notes WHERE world_id=:w AND id=:id AND ended_minute IS NULL'), {'m':minute,'summary':body.public_summary,'notes':body.private_notes,'w':wid,'id':cid})
-            if changed.rowcount != 1:
-                raise HTTPException(409,'Session already finished')
-            return reply(append_event(conn,wid,body.request_id,{'kind':'campaign_finish','request':proposed,'result':{'session_id':cid,'minute':minute}},{}))
+            return reply(finish_core(conn,wid,cid,body,proposed))
     except SQLAlchemyError:
         raise HTTPException(503,'Database unavailable; retry with same request id') from None
 
