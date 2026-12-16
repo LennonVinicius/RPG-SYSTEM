@@ -4,13 +4,13 @@ Origem: branch `import/bebox-rpg-frontend` (2c6df7c), Figma Make (`src.zip`, `fi
 
 ## Decisões
 - **Figma:** reaproveitar a navegação React, menu cinematográfico, campanhas, fichas de heróis, biblioteca, histórico e editor; separar de infraestrutura de exportação Figma.
-- **Lovable:** reaproveitar as artes panorâmicas, mapas ilustrados e retratos (inspecionados lado a lado), tokens azul noturno/pergaminho/dourado e quatro personagens fictícios. Não portar a Central do Mestre de Lovable, que era uma tela pendente, nem sua simulação de regras como motor real.
+- **Lovable:** reaproveitar as artes panorâmicas, mapas ilustrados e retratos (inspecionados lado a lado), tokens azul noturno/pergaminho/dourado e quatro personagens fictícios e a comerciante Mabel. Não portar a Central do Mestre de Lovable, que era uma tela pendente, nem sua simulação de regras como motor real.
 - Menu principal e campanha com opções à direita, galeria de capas, retratos de heróis, categorias à esquerda. Ficha individual com retrato à direita. Imagens locais, fontes de sistema, sem CDN.
 - Editor de cena com imagem de TV e mapa distintos, exibidos lado a lado; upload local de imagens, persistência e exportação da bancada.
-- Mesa real `/operator/desk`: mapa autorizado como área principal, prévia de TV alternável sem republicar, cenas/NPCs à esquerda, heróis abaixo, ações e comércio à direita. Integração pelos endpoints existentes, sem criar um segundo motor. A navegação de combate usa o controlador de combate Python existente.
+- Mesa real `/operator/desk`: mapa autorizado como área principal, prévia de TV alternável sem republicar, cenas/NPCs à esquerda, heróis abaixo, ações e comércio à direita. Integração pelos endpoints existentes, sem criar um segundo motor. A navegação de combate usa o controlador de combate Python existente. A TV real usa a mesma paleta: cenário em tela cheia, retrato do NPC em destaque, falas e painel público de heróis sempre no espaço da tela (sem a rolagem das cenas normais).
 - O menu inicia em `/game/` se o bundle estiver compilado. A rota antiga `/operator/desk` permanece disponível; sem build, a raiz continua abrindo a mesa real.
 - Operação separada de planejamento/demonstração local (localStorage e publicação local, em abas do mesmo navegador). O modo local é para dados fictícios, não uma fronteira de autenticação.
-- O ensaio real pode registrar artes fornecidas nos endpoints de arte existentes e atribuí-las apenas ao mundo fictício recém-criado. A geometria da projeção real continua conforme o motor; mapa artístico precisa de calibragem e aprovação do vínculo completo.
+- O ensaio real pode registrar artes fornecidas nos endpoints de arte existentes e atribuí-las apenas ao mundo fictício recém-criado. O mapa ilustrado da taverna de ensaio é adaptado a 16:9 sem esticar/cortar a arte, com as três áreas ajustadas à ilustração. Vincula-se ao mundo fictício por API real e só é publicado pelo motor quando o mapa está totalmente revelado. Mapas de campanha continuam exigindo calibragem e aprovação individual do vínculo.
 - Nenhum segredo, banco, credencial, campanha real ou novo mecanismo de regras adicionado.
 
 ## Pendências explícitas
@@ -22,3 +22,10 @@ Origem: branch `import/bebox-rpg-frontend` (2c6df7c), Figma Make (`src.zip`, `fi
 
 ## Execução
 Veja README. `npm ci && npm run build` em `frontend/game`, depois iniciar FastAPI. O frontend não precisa de internet, Node ativo, Supabase ou nova base durante a sessão.
+
+## Validação executada
+- Build TypeScript + Vite concluído (Node 24).
+- Suite Python: 188 testes aprovados em ambiente Python 3.12 de inspeção; a instalação documentada do projeto continua exigindo Python 3.13.
+- Suite Node: 19 testes aprovados.
+- Chromium headless 1366×768, banco SQLite temporário: menu → Jogar → abrir mesa real → iniciar ensaio. Quatro retratos, mapa aprovado e carregado no iframe e projetor separado, compra real de mapa de treino por 3 moedas (10 → 7), diálogo de Mabel exibido na TV sem trocar o mapa do projetor, HUD completo sem rolagem vertical da TV (768/768), sem exceções JavaScript.
+- Ensaios não substituem a prova com hardware real. O ambiente de teste não usa a campanha privada nem as credenciais do proprietário.

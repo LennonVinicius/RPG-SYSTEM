@@ -19,7 +19,7 @@ O iniciador abre o operador real com quatro personagens fictícios, mapa, loja, 
 
 ## Entrada principal
 
-A raiz `/` abre o controle da mesa (`/operator/desk`), não o catálogo de ferramentas. Se ainda não houver partida autorizada, clique em Abrir mesa de teste no próprio painel. A preparação privada permanece em `/studio`. No Linux, com dependências instaladas: `.venv/bin/python -m uvicorn backend.main:app --host 127.0.0.1 --port 0`. Abra a URL informada no terminal. A mesa de teste possui dados fictícios reais no banco; imagens definitivas devem ser cadastradas separadamente.
+Sem o build do frontend de jogo, a raiz `/` abre o controle da mesa (`/operator/desk`), não o catálogo de ferramentas. Se ainda não houver partida autorizada, clique em Abrir mesa de teste no próprio painel. A preparação privada permanece em `/studio`. No Linux, com dependências instaladas: `.venv/bin/python -m uvicorn backend.main:app --host 127.0.0.1 --port 0`. Abra a URL informada no terminal. A mesa de teste possui dados fictícios reais no banco; imagens definitivas devem ser cadastradas separadamente.
 
 
 ## Frontend unificado (Figma + Lovable)
@@ -33,11 +33,19 @@ npm run build
 cd ../..
 ```
 
-Em seguida, inicie o backend Python como descrito acima. A página `http://127.0.0.1:8000/` abre o menu de jogo quando existe o build; sem ele, a mesa real continua em `/operator/desk`.
+Em seguida, na raiz do repositório, em Linux/macOS com Python 3.13:
+
+```bash
+python3.13 scripts/dev.py setup
+.venv/bin/python scripts/dev.py init-db
+.venv/bin/python scripts/dev.py start
+```
+
+A página `http://127.0.0.1:8000/` abre o menu de jogo quando existe o build; sem ele, a mesa real continua em `/operator/desk`.
 
 - **Jogar → Abrir mesa real**: usa o backend Python e permite retomar uma sessão pareada ou iniciar um ensaio fictício. Os botões TV/projetor abrem as visualizações públicas reais.
 - **Campanhas e Organizar**: planejamento/demonstração local com arquivos JSON; ainda não sincroniza os cadastros com o SQLite do motor.
 - **Preparar campanha real**: abre o estúdio existente do backend, sem compartilhar estado privado com as telas.
-- O ensaio ilustrado reaproveita as artes importadas (quando o build está disponível); a campanha real deve ter suas próprias artes aprovadas.
+- O ensaio ilustrado reaproveita as artes importadas (quando o build está disponível), incluindo mapa da taverna aprovado somente para o mundo fictício; a campanha real deve ter suas próprias artes aprovadas.
 
 Não é necessário manter o servidor Node ligado durante a sessão. A API, autenticação do operador, projeções públicas, dados e regras permanecem no backend.
