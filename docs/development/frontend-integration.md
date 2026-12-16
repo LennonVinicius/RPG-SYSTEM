@@ -1,5 +1,7 @@
 # Frontend unificado — entrega 1
 
+**Entrega 2:** consulte [a matriz técnica da Bíblia](biblia-integration.md). O caderno passou a persistir em SQLite e ganhou cadastros especializados; a ponte para o mundo de execução ainda é pendente. As notas abaixo registram o estado da primeira entrega.
+
 Origem: branch `import/bebox-rpg-frontend` (2c6df7c), Figma Make (`src.zip`, `figma.zip`, `public.zip`) + Lovable (arquivos planos e artes). Base: `feat/frontend-integration` (c8922d1), que preserva o motor da fundação.
 
 ## Decisões

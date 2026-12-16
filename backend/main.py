@@ -6,6 +6,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from backend.core.config import Settings
 from backend.director.demo import router as demo_router
 from backend.director.game_frontend import router as game_frontend_router
+from backend.director.workbench import router as workbench_router
 from backend.director.live import router as live_router
 from backend.cinema.library import router as library_router
 from backend.characters.studio import router as character_router
@@ -62,6 +63,7 @@ def create_app(settings: Settings | None = None):
     app = FastAPI(title="Bebox RPG", version="0.1.0", lifespan=lifespan)
 
     app.include_router(game_frontend_router)
+    app.include_router(workbench_router)
     app.include_router(demo_router)
     app.include_router(live_router)
     app.include_router(library_router)

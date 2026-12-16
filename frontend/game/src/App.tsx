@@ -1,6 +1,10 @@
 import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { art, sceneArt, download, formatDate, gameStorage, genres, libraryGenres, newCampaign, newHero, parseCampaign, parseGame, presentationKey, uid } from './game'
+import { art, sceneArt, download, formatDate, genres, libraryGenres, newCampaign, newHero, parseCampaign, parseGame, presentationKey, uid, upsertResource, attributes } from './game'
+import ImageCrop from './ImageCrop'
+import CatalogEditor from './CatalogEditor'
+import { useWorkbench } from './workbench'
+import { useSceneAudio } from './sceneAudio'
 import type { Campaign, Game, Hero, PublicPresentation, Resource, Session } from './game'
 
 const icons: Record<string, ReactNode> = {
@@ -44,10 +48,10 @@ function Art({ src, className = '', alt = '' }: { src?: string; className?: stri
     ? <img src={src} onError={() => setFailed(src)} alt={alt} className={className} />
     : <div className={`${className} grid place-items-center bg-[radial-gradient(ellipse_at_center,#263e43,#101e28_74%)] text-gold`} role={alt ? 'img' : undefined} aria-label={alt || undefined}><Crest size={72} /></div>
 }
-function Modal({ title, children, close }: { title: string; children: ReactNode; close: () => void }) {
+function Modal({ title, children, close, wide=false }: { title: string; children: ReactNode; close: () => void; wide?:boolean }) {
   const ref = useRef<HTMLDialogElement>(null)
   useEffect(() => { const dialog = ref.current; dialog?.showModal(); return () => dialog?.close() }, [])
-  return <dialog ref={ref} aria-labelledby="modal-title" onCancel={e => { e.preventDefault(); close() }} className="m-auto max-h-[85dvh] w-[min(92vw,36rem)] overflow-y-auto rounded-md border border-gold/50 bg-ink p-5 text-parchment shadow-2xl backdrop:bg-black/75 sm:p-7">
+  return <dialog ref={ref} aria-labelledby="modal-title" onCancel={e => { e.preventDefault(); close() }} className={`m-auto max-h-[90dvh] ${wide?'w-[min(94vw,54rem)]':'w-[min(92vw,36rem)]'} overflow-y-auto rounded-md border border-gold/50 bg-ink p-5 text-parchment shadow-2xl backdrop:bg-black/75 sm:p-7`}>
     <div className="mb-5 flex items-center justify-between gap-4"><h2 id="modal-title" className="font-display text-3xl font-bold">{title}</h2><button type="button" className={`${btn} !px-3`} onClick={close} aria-label="Fechar"><Icon name="cross" /></button></div>{children}
   </dialog>
 }
@@ -67,7 +71,6 @@ function Shell({ title, sub, back = '/', children, actions }: { title: string; s
 
 const homeOptions = [
   { name: 'Jogar', detail: 'A aventura está à espera', icon: 'sword', path: '/play' },
-  { name: 'Organizar', detail: 'Prepare o seu mundo', icon: 'book', path: '/library' },
   { name: 'Campanhas', detail: 'Explore suas crônicas', icon: 'map', path: '/campaigns' },
   { name: 'Configurações', detail: 'Ajuste sua experiência', icon: 'gear', path: '/settings' },
 ]
@@ -96,7 +99,7 @@ function Home({ reduced }: { reduced: boolean }) {
           <div aria-hidden="true" className="mt-1 flex items-center justify-center gap-3.5 font-carved text-[1.42rem] leading-none font-bold tracking-[.35em] text-gold"><span className="h-px w-11 bg-gold/65" /><span className="text-[.58rem] tracking-normal">◆</span><span className="pl-[.35em]">RPG</span><span className="text-[.58rem] tracking-normal">◆</span><span className="h-px w-11 bg-gold/65" /></div>
           <p className="mt-3 font-display text-[18px] font-semibold tracking-[.045em] text-parchment">O chamado da aventura</p>
         </div>
-        {closed ? <div className={panel}><h2 className="mb-2 font-display text-2xl">Até a próxima aventura</h2><p className="mb-4 text-mist">Suas crônicas continuam neste navegador.</p><button className={primary} onClick={() => { setClosed(false); setFocus(0) }}>Voltar ao menu</button></div> :
+        {closed ? <div className={panel}><h2 className="mb-2 font-display text-2xl">Até a próxima aventura</h2><p className="mb-4 text-mist">Suas crônicas ficam no banco local do computador.</p><button className={primary} onClick={() => { setClosed(false); setFocus(0) }}>Voltar ao menu</button></div> :
           <nav ref={nav} aria-label="Opções do jogo" className="grid gap-1.5" onMouseLeave={() => setFocus(0)} onKeyDown={e => {
             if (!['ArrowDown','ArrowUp','Home','End'].includes(e.key)) return
             e.preventDefault()
@@ -110,7 +113,7 @@ function Home({ reduced }: { reduced: boolean }) {
               <span className="min-w-0 flex-1"><span className="block font-display text-[23px] leading-[1.01] font-bold">{item.name}</span><span className="mt-0.5 block text-sm leading-tight text-[#e3d7bd]">{item.detail}</span></span>
               <span className={focus === i ? 'text-gold' : 'text-[#c8b489]'}><Icon name={focus === i ? 'arrow' : 'star'} size={focus === i ? 18 : 10} /></span>
             </a>)}
-            <button className={`flex min-h-11 items-center gap-3.5 border px-3.5 text-left transition-colors ${focus === 4 ? 'border-gold/90 bg-[#534128e8]' : 'border-[#b1bea92e] bg-[#0a1924d9]'}`} onFocus={() => setFocus(4)} onMouseEnter={() => setFocus(4)} onClick={() => setExit(true)}><span className="grid size-[34px] shrink-0 place-items-center text-gold"><Icon name="door" size={19} /></span><span className="font-display text-[21px] leading-tight font-bold">Sair</span></button>
+            <button className={`flex min-h-11 items-center gap-3.5 border px-3.5 text-left transition-colors ${focus === homeOptions.length ? 'border-gold/90 bg-[#534128e8]' : 'border-[#b1bea92e] bg-[#0a1924d9]'}`} onFocus={() => setFocus(homeOptions.length)} onMouseEnter={() => setFocus(homeOptions.length)} onClick={() => setExit(true)}><span className="grid size-[34px] shrink-0 place-items-center text-gold"><Icon name="door" size={19} /></span><span className="font-display text-[21px] leading-tight font-bold">Sair</span></button>
           </nav>}
       </section>
     </div>
@@ -118,7 +121,7 @@ function Home({ reduced }: { reduced: boolean }) {
       <div className="flex items-center gap-2 text-[#e4d8ba]"><span className="text-gold"><Icon name="star" size={14} /></span> Bebox RPG <span className="mx-1 text-gold">·</span> v0.2</div>
       <div className="hidden items-center gap-3 border-r border-gold/70 bg-night/75 py-1.5 pr-4 pl-3 sm:flex"><span className="text-gold"><Icon name="pin" size={17} /></span><div><p className="text-xs font-semibold tracking-[.18em] text-gold uppercase">Nos confins do reino</p><p className="font-display text-[19px] leading-tight font-bold">O Vale Estelar</p></div></div>
     </footer>
-    {exit && <Modal title="Sair do Bebox?" close={() => setExit(false)}><p className="mb-5 text-mist">As alterações salvas continuarão neste navegador. Você poderá fechar a aba com segurança.</p><div className="flex justify-end gap-2"><button className={btn} onClick={() => setExit(false)}>Cancelar</button><button className={primary} onClick={() => { setExit(false); setClosed(true) }}>Encerrar menu</button></div></Modal>}
+    {exit && <Modal title="Sair do Bebox?" close={() => setExit(false)}><p className="mb-5 text-mist">As alterações confirmadas permanecerão no banco local. Você poderá fechar a aba com segurança.</p><div className="flex justify-end gap-2"><button className={btn} onClick={() => setExit(false)}>Cancelar</button><button className={primary} onClick={() => { setExit(false); setClosed(true) }}>Encerrar menu</button></div></Modal>}
   </main>
 }
 
@@ -134,7 +137,7 @@ function CampaignForm({ value, submit }: { value: Campaign; submit: (c: Campaign
     <Field label="Nome da campanha"><input required className={input} value={form.name} onChange={e => set({ ...form, name: e.target.value })} /></Field>
     <Field label="Descrição"><textarea className={input} rows={3} value={form.description} onChange={e => set({ ...form, description: e.target.value })} /></Field>
     <Field label="Sistema de regras"><input className={input} value={form.system} onChange={e => set({ ...form, system: e.target.value })} /></Field>
-    <Field label="Capa personalizada"><input className={input} type="file" accept="image/*" onChange={async e => { const f = e.target.files?.[0]; if (!f) return; if (f.size > 900_000) { e.target.setCustomValidity('Escolha uma imagem com até 900 KB.'); e.target.reportValidity(); return } e.target.setCustomValidity(''); const reader = new FileReader(); reader.onload = () => set(prev => ({ ...prev, cover: String(reader.result) })); reader.readAsDataURL(f) }} /></Field>
+    <ImageCrop label="Capa personalizada" value={form.cover} aspect={3/4} maxWidth={1000} onChange={cover=>set(old=>({...old,cover}))}/>
     <button className={`${primary} justify-self-end`}>Salvar campanha</button>
   </form>
 }
@@ -144,7 +147,7 @@ function Campaigns({ game, change }: { game: Game; change: (g: Game) => void }) 
   const [message, setMessage] = useState('')
   const go = useContext(navContext)
   const shown = game.campaigns.filter(c => c.archived === archived)
-  return <Shell title="Campanhas" sub="Planejamento local · demonstração" actions={<div className="flex flex-wrap gap-2"><button className={btn} aria-pressed={archived} onClick={() => setArchived(!archived)}>{archived ? 'Ver campanhas ativas' : 'Ver arquivadas'}</button><label className={`${btn} cursor-pointer focus-within:outline-2 focus-within:outline-gold`}>Importar<input className="sr-only" aria-label="Importar campanha JSON" type="file" accept=".json" onChange={async e => { const f = e.target.files?.[0]; e.target.value = ''; if (!f) return; try { const c = parseCampaign(JSON.parse(await f.text())); change({ ...game, campaigns: [...game.campaigns, { ...c, archived: false, id: uid() }] }); setArchived(false); setMessage('Campanha importada.') } catch { setMessage('Não foi possível importar. Selecione um arquivo de campanha do Bebox.') } }} /></label></div>}>
+  return <Shell title="Campanhas" sub="Caderno de campanhas" actions={<div className="flex flex-wrap gap-2"><button className={btn} aria-pressed={archived} onClick={() => setArchived(!archived)}>{archived ? 'Ver campanhas ativas' : 'Ver arquivadas'}</button><label className={`${btn} cursor-pointer focus-within:outline-2 focus-within:outline-gold`}>Importar<input className="sr-only" aria-label="Importar campanha JSON" type="file" accept=".json" onChange={async e => { const f = e.target.files?.[0]; e.target.value = ''; if (!f) return; try { const c = parseCampaign(JSON.parse(await f.text())); change({ ...game, campaigns: [...game.campaigns, { ...c, archived: false, id: uid() }] }); setArchived(false); setMessage('Campanha importada.') } catch { setMessage('Não foi possível importar. Selecione um arquivo de campanha do Bebox.') } }} /></label></div>}>
     <p className="mb-5 text-mist">{archived ? 'Crônicas guardadas para outro dia.' : 'Escolha uma crônica ou comece a escrever a sua.'}</p>
     {message && <p role="status" className="mb-4 text-gold">{message}</p>}
     <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
@@ -168,7 +171,7 @@ function CampaignView({ campaign: c, game, change }: { campaign: Campaign; game:
   const base = `/campaigns/${c.id}`
   const latest = game.sessions.find(s => s.campaignId === c.id && !s.ended)
   const links = [[latest ? 'Continuar aventura' : 'Iniciar aventura', `/play?campanha=${c.id}`, 'sword'], ['Configurar campanha', `${base}/configure`, 'gear'], ['Heróis', `${base}/heroes`, 'people'], ['Histórico de sessões', `${base}/history`, 'book'], ['Configurações gerais', '/settings', 'compass']]
-  return <Shell title={c.name} sub={c.archived ? 'Campanha arquivada' : 'Planejamento local'} back="/campaigns">
+  return <Shell title={c.name} sub={c.archived ? 'Campanha arquivada' : 'Caderno da campanha'} back="/campaigns">
     <div className="relative isolate flex min-h-[480px] items-center justify-end overflow-hidden rounded-sm border border-gold/40 bg-ink">
       <Art src={c.id === 'vale-estelar' && c.cover === '/game/art/campaign.webp' ? art : c.cover} className="absolute inset-0 -z-20 size-full object-cover object-[62%_center]" />
       <div className="absolute inset-0 -z-10 bg-[linear-gradient(270deg,#07131bef_10%,#07131bb8_48%,#07131b18)] max-sm:bg-night/75" />
@@ -183,7 +186,7 @@ function CampaignView({ campaign: c, game, change }: { campaign: Campaign; game:
       <button className={`${btn} !text-[#ffc0ab]`} onClick={() => setConfirm(true)}>Excluir</button>
     </div>
     {notice && <p className="mt-2 text-gold" role="status">{notice}</p>}
-    {confirm && <Modal title="Excluir campanha?" close={() => setConfirm(false)}><p className="mb-5 text-mist">A crônica e suas sessões serão removidas deste navegador. Exporte um backup antes se quiser preservá-las.</p><div className="flex justify-end gap-2"><button className={btn} onClick={() => setConfirm(false)}>Cancelar</button><button className={primary} onClick={() => { for (const session of game.sessions.filter(s => s.campaignId === c.id)) { try { localStorage.removeItem(presentationKey(session.id)); localStorage.removeItem(presentationKey(`${session.id}-map`)) } catch { /* storage may be unavailable */ } } change({ ...game, campaigns: game.campaigns.filter(item => item.id !== c.id), sessions: game.sessions.filter(s => s.campaignId !== c.id) }); go('/campaigns') }}>Excluir campanha</button></div></Modal>}
+    {confirm && <Modal title="Excluir campanha?" close={() => setConfirm(false)}><p className="mb-5 text-mist">A crônica e suas sessões serão removidas do banco local. Exporte um backup antes se quiser preservá-las.</p><div className="flex justify-end gap-2"><button className={btn} onClick={() => setConfirm(false)}>Cancelar</button><button className={primary} onClick={() => { for (const session of game.sessions.filter(s => s.campaignId === c.id)) { try { localStorage.removeItem(presentationKey(session.id)); localStorage.removeItem(presentationKey(`${session.id}-map`)) } catch { /* storage may be unavailable */ } } change({ ...game, campaigns: game.campaigns.filter(item => item.id !== c.id), sessions: game.sessions.filter(s => s.campaignId !== c.id) }); go('/campaigns') }}>Excluir campanha</button></div></Modal>}
   </Shell>
 }
 
@@ -194,7 +197,7 @@ function HeroForm({ hero, onSave }: { hero: Hero; onSave: (h: Hero) => void }) {
     <Field label="Nome"><input required className={input} value={value.name} onChange={e => set({ ...value, name: e.target.value })} /></Field>
     <Field label="Título ou papel na aventura"><input className={input} value={value.role} onChange={e => set({ ...value, role: e.target.value })} /></Field>
     <Field label="História"><textarea className={input} rows={3} value={value.story} onChange={e => set({ ...value, story: e.target.value })} /></Field>
-    <Field label="Ilustração"><input className={input} type="file" accept="image/*" onChange={e => { const f = e.target.files?.[0]; if (!f) return; if (f.size > 900_000) { e.target.setCustomValidity('Escolha uma imagem com até 900 KB.'); e.target.reportValidity(); return } e.target.setCustomValidity(''); const r = new FileReader(); r.onload = () => set(prev => ({ ...prev, art: String(r.result) })); r.readAsDataURL(f) }} /></Field>
+    <ImageCrop label="Retrato do herói" value={value.art} aspect={3/4} maxWidth={1000} onChange={art=>set(old=>({...old,art}))}/>
     <button className={`${primary} justify-self-end`}>Salvar herói</button>
   </form>
 }
@@ -208,15 +211,33 @@ function Heroes({ c, heroId, update }: { c: Campaign; heroId?: string; update: (
   const setHero = (h: Hero) => update({ ...c, heroes: c.heroes.some(old => old.id === h.id) ? c.heroes.map(old => old.id === h.id ? h : old) : [...c.heroes, h] })
   const cards = c.heroes.filter(h => hidden || !h.hidden)
   return <Shell title={hero?.name ?? 'Heróis'} sub={c.name} back={hero ? base : `/campaigns/${c.id}`} actions={hero ? <div className="flex flex-wrap gap-2"><button className={btn} onClick={() => setHero({ ...hero, hidden: !hero.hidden })}>{hero.hidden ? 'Reexibir herói' : 'Ocultar herói'}</button><button className={primary} onClick={() => setEdit(hero)}>Editar herói</button></div> : <div className="flex flex-wrap gap-2"><button className={btn} aria-pressed={hidden} onClick={() => setHidden(!hidden)}>{hidden ? 'Filtrar ocultos' : 'Mostrar ocultos'}</button><button className={primary} onClick={() => setEdit(newHero())}><Icon name="plus" size={16} /> Adicionar herói</button></div>}>
-    {hero ? <div className="grid items-start gap-5 md:grid-cols-[2fr_minmax(230px,1fr)]">
-      <div className="overflow-hidden rounded-sm border border-gold/40 bg-ink md:order-2"><Art src={hero.art} alt={`Ilustração de ${hero.name}`} className="h-[min(65dvh,560px)] w-full bg-night object-contain" /></div>
-      <section className={panel}>
-        <label className="mb-5 flex flex-wrap items-center gap-3 text-sm text-gold">Seção da ficha <select className={`${input} max-w-xs`} value={tab} onChange={e => setTab(e.target.value)}>{heroTabs.map(t => <option key={t}>{t}</option>)}</select></label>
-        <h2 className="mb-4 font-display text-3xl font-bold">{tab}</h2>
-        {tab === 'Visão geral' ? <><p className="font-display text-xl text-gold">{hero.role || 'Viajante'}</p><p className="mt-2 max-w-prose text-mist">{hero.story || 'A história deste herói ainda está em branco.'}</p><button className={`${btn} mt-5`} onClick={() => setTab('Saúde e recursos')}>Saúde: {hero.current} / {hero.max}</button>{hero.hidden && <p className="mt-3 text-sm text-gold">Oculto na seleção de heróis.</p>}</> :
-          tab === 'Saúde e recursos' ? <><div className="mb-5 grid grid-cols-2 gap-3"><Field label="Saúde atual"><input type="number" min={0} max={hero.max} className={input} value={hero.current} onChange={e => setHero({ ...hero, current: Math.max(0, Math.min(hero.max, Number(e.target.value))) })} /></Field><Field label="Saúde máxima"><input type="number" min={1} className={input} value={hero.max} onChange={e => { const max = Math.max(1, Number(e.target.value)); setHero({ ...hero, max, current: Math.min(max, hero.current) }) }} /></Field></div><Field label="Recursos personalizados"><textarea rows={3} className={input} value={hero.fields[tab] ?? ''} onChange={e => setHero({ ...hero, fields: { ...hero.fields, [tab]: e.target.value } })} /></Field></> :
-          <Field label={tab === 'História' ? 'História do herói' : 'Registros da mesa'}><textarea rows={8} className={input} placeholder="Preencha de acordo com as regras da sua mesa." value={tab === 'História' ? hero.story : tab === 'Anotações' ? hero.notes : hero.fields[tab] ?? ''} onChange={e => setHero(tab === 'História' ? { ...hero, story: e.target.value } : tab === 'Anotações' ? { ...hero, notes: e.target.value } : { ...hero, fields: { ...hero.fields, [tab]: e.target.value } })} /></Field>}
+    {hero ? <div className="hero-sheet">
+      <aside className="hero-nav" aria-label="Seções da ficha">
+        {heroTabs.map((t,i)=><button key={t} className={tab===t?'active':''} aria-pressed={tab===t} onClick={()=>setTab(t)}><Icon name={i===0?'compass':i===3?'star':i===4?'people':i===5?'sword':i>6&&i<10?'book':'map'} size={16}/>{t}</button>)}
+      </aside>
+      <section className="hero-details">
+        <div className="hero-vitals">
+          <div className="hero-hp"><div><span>Saúde</span><strong>{hero.current} / {hero.max}</strong></div><progress aria-label="Saúde" max={Math.max(1,hero.max)} value={hero.current}/></div>
+          <div><span>Pontos de Herói</span><strong>{hero.heroPoints??'—'}</strong></div><div><span>Experiência</span><strong>{hero.experience??'—'}</strong></div>
+        </div>
+        <div className="hero-section">
+          <h2>{tab}</h2>
+          {tab==='Visão geral'?<>
+            <p className="font-display text-2xl text-gold">{hero.role||'Viajante'}</p><p className="my-3 whitespace-pre-wrap text-mist">{hero.story||'A história deste herói ainda está em branco.'}</p>
+            <h3 className="mt-6 mb-3 font-display text-xl">Atributos</h3><div className="hero-attributes">{attributes.map(a=><button key={a} className="attribute-tile" onClick={()=>setTab('Atributos')}><span>{a}</span><strong>{hero.attributes?.[a]??'—'}</strong></button>)}</div>
+            <div className="mt-5 grid gap-3 sm:grid-cols-2"><button className={btn} onClick={()=>setTab('Proezas e habilidades')}><Icon name="sword"/>Proezas e habilidades</button><button className={btn} onClick={()=>setTab('Inventário')}><Icon name="book"/>Inventário</button></div>
+            <p className="mt-4 text-sm text-mist">{hero.hidden?'Herói oculto na seleção.':'Ficha de preparação; os valores jogados são controlados pelo motor real.'}</p>
+          </>:tab==='Atributos'?<div className="hero-attributes">{attributes.map(a=><label key={a} className="attribute-tile"><span>{a}</span><input aria-label={a} className={input} type="number" min={0} value={hero.attributes?.[a]??''} onChange={e=>{const next={...hero.attributes};if(e.target.value==='')delete next[a];else next[a]=Math.max(0,Number(e.target.value));setHero({...hero,attributes:next})}}/></label>)}</div>
+          :tab==='Saúde e recursos'||tab==='Experiência e evolução'?<><div className="mb-5 grid grid-cols-2 gap-3">
+            <Field label="Saúde atual"><input type="number" min={0} max={hero.max} className={input} value={hero.current} onChange={e=>setHero({...hero,current:Math.max(0,Math.min(hero.max,Number(e.target.value)))})}/></Field>
+            <Field label="Saúde máxima"><input type="number" min={1} className={input} value={hero.max} onChange={e=>{const max=Math.max(1,Number(e.target.value));setHero({...hero,max,current:Math.min(max,hero.current)})}}/></Field>
+            <Field label="Pontos de Herói"><input type="number" min={0} className={input} value={hero.heroPoints??''} onChange={e=>setHero({...hero,heroPoints:e.target.value===''?undefined:Math.max(0,Number(e.target.value))})}/></Field>
+            <Field label="Experiência"><input type="number" min={0} className={input} value={hero.experience??''} onChange={e=>setHero({...hero,experience:e.target.value===''?undefined:Math.max(0,Number(e.target.value))})}/></Field>
+          </div><Field label="Registros e recursos personalizados"><textarea rows={4} className={input} value={hero.fields[tab]??''} onChange={e=>setHero({...hero,fields:{...hero.fields,[tab]:e.target.value}})}/></Field></>
+          :<Field label={tab==='História'?'História do herói':'Registros da ficha'}><textarea rows={8} className={input} placeholder="Preencha de acordo com as regras da mesa." value={tab==='História'?hero.story:tab==='Anotações'?hero.notes:hero.fields[tab]??''} onChange={e=>setHero(tab==='História'?{...hero,story:e.target.value}:tab==='Anotações'?{...hero,notes:e.target.value}:{...hero,fields:{...hero.fields,[tab]:e.target.value}})}/></Field>}
+        </div>
       </section>
+      <aside className="hero-portrait"><Art src={hero.art} alt={`Ilustração de ${hero.name}`} className="h-full w-full object-cover object-top"/><div><h2>{hero.name}</h2><p>{hero.role||'Viajante'}</p></div></aside>
     </div> : cards.length ? <div className="grid grid-cols-2 gap-4 md:grid-cols-4">{cards.map(h => <Link key={h.id} to={`${base}/${h.id}`} className="group relative isolate flex min-h-[260px] flex-col justify-end overflow-hidden rounded-sm border border-gold/40 bg-ink transition hover:-translate-y-1 hover:border-gold sm:min-h-[450px]">
       <Art src={h.art} className="absolute inset-0 -z-20 size-full object-cover object-center md:object-contain" />
       <div className="absolute inset-0 -z-10 bg-[linear-gradient(0deg,#08141efb,#08141ea0_28%,transparent_55%)]" />
@@ -226,20 +247,10 @@ function Heroes({ c, heroId, update }: { c: Campaign; heroId?: string; update: (
   </Shell>
 }
 
-function ResourceForm({ resource, categories, onSave }: { resource: Resource; categories: string[]; onSave: (r: Resource) => void }) {
-  const [r, set] = useState(resource)
-  return <form className="grid gap-4" onSubmit={e => { e.preventDefault(); if (r.name.trim()) onSave({ ...r, name: r.name.trim() }) }}>
-    <Field label="Nome"><input className={input} required value={r.name} onChange={e => set({ ...r, name: e.target.value })} /></Field>
-    <Field label="Categoria"><select className={input} value={r.category} onChange={e => set({ ...r, category: e.target.value })}>{categories.map(cat => <option key={cat}>{cat}</option>)}</select></Field>
-    <Field label="Descrição"><textarea className={input} rows={5} value={r.description} onChange={e => set({ ...r, description: e.target.value })} /></Field>
-    {r.category === 'Cenas e mapas' && <div className="grid gap-3 sm:grid-cols-2">{([['background','Cenário para TV'],['map','Mapa para projetor']] as const).map(([key,label]) => <div key={key} className="min-w-0 rounded-sm border border-line p-2"><Art src={r[key]} className="h-32 w-full object-contain" alt={label}/><Field label={label}><input type="file" accept="image/png,image/jpeg,image/webp" className="w-full text-xs" onChange={e => {const file=e.target.files?.[0]; if (!file) return; if (file.size>700000) {e.target.setCustomValidity('Imagem deve ter até 700 KB.');e.target.reportValidity();return} e.target.setCustomValidity('');const reader=new FileReader();reader.onload=()=>set(old=>({...old,[key]:String(reader.result)}));reader.readAsDataURL(file)}}/></Field>{r[key] && <button type="button" className={btn} onClick={()=>set(old=>({...old,[key]:undefined}))}>Remover imagem</button>}</div>)}</div>}
-
-    <button className={`${primary} justify-self-end`}>Salvar recurso</button>
-  </form>
-}
 function Resources({ game, change, c }: { game: Game; change: (g: Game) => void; c?: Campaign }) {
+  const go=useContext(navContext)
   const cats = c ? genres : libraryGenres
-  const [cat, setCat] = useState(c ? cats[0] : 'Todos')
+  const [cat, setCat] = useState(()=>{const requested=new URLSearchParams(location.search).get('categoria');return requested&&cats.includes(requested)?requested:c?cats[0]:'Todos'})
   const [search, setSearch] = useState('')
   const [fav, setFav] = useState(false)
   const [edit, setEdit] = useState<Resource>()
@@ -250,35 +261,52 @@ function Resources({ game, change, c }: { game: Game; change: (g: Game) => void;
   const entries = c?.resources ?? game.library
   const updateCampaign = (value: Campaign) => change({ ...game, campaigns: game.campaigns.map(old => old.id === value.id ? value : old) })
   const setEntries = (value: Resource[]) => c ? updateCampaign({ ...c, resources: value }) : change({ ...game, library: value })
-  const matches = entries.filter(r => (cat === 'Todos' || r.category === cat) && (!fav || r.favorite) && `${r.name} ${r.description}`.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()))
-  return <Shell title={c ? 'Configurar campanha' : 'Organizar'} sub={c ? c.name + ' · planejamento local' : 'Biblioteca local de recursos'} back={c ? `/campaigns/${c.id}` : '/'}>
-    <div className={`grid items-start gap-5 ${c ? 'md:grid-cols-[230px_minmax(0,1fr)]' : ''}`}>
-      {c && <nav aria-label="Categorias da campanha" className="grid grid-cols-2 gap-1 rounded-sm border border-line bg-ink/90 p-2 md:grid-cols-1">{cats.map(item => <button key={item} aria-pressed={cat === item} onClick={() => setCat(item)} className={`min-h-11 rounded-sm px-3 text-left text-sm ${cat === item ? 'bg-[#483923] text-[#ffe2a7]' : 'text-mist hover:bg-night'}`}>{item}</button>)}</nav>}
+  const matches = entries.filter(r => (cat === 'Todos' || r.category === cat) && (!fav || r.favorite) && `${r.code??''} ${r.name} ${r.description}`.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()))
+  return <Shell title={c ? 'Configurar campanha' : 'Biblioteca'} sub={c ? c.name : 'Biblioteca de recursos'} back={c ? `/campaigns/${c.id}` : '/'}>
+    <div className={`grid items-start gap-5 ${c ? 'md:grid-cols-[215px_minmax(0,1fr)]' : ''}`}>
+      {c && <nav aria-label="Categorias da campanha" className="grid grid-cols-2 gap-1 rounded-sm border border-line bg-ink/90 p-2 md:sticky md:top-2 md:max-h-[77dvh] md:grid-cols-1 md:overflow-auto">{cats.map(item => <button key={item} aria-pressed={cat === item} onClick={() => setCat(item)} className={`min-h-11 rounded-sm px-3 text-left text-sm ${cat === item ? 'bg-[#483923] text-[#ffe2a7]' : 'text-mist hover:bg-night'}`}>{item}</button>)}</nav>}
       <section className="min-w-0">
-        {c && cat === 'Informações da campanha' ? <div className={panel}><h2 className="font-display text-3xl font-bold">{c.name}</h2><p className="my-3 text-mist">{c.description || 'Sem descrição.'}</p><p className="mb-4 text-gold">{c.system}</p><button className={primary} onClick={() => setEditCampaign(true)}>Editar informações</button></div> :
+        {c && cat === 'Informações da campanha' ? <div className={panel}><h2 className="font-display text-3xl font-bold">{c.name}</h2><p className="my-3 text-mist">{c.description || 'Sem descrição.'}</p><p className="mb-4 text-gold">{c.system}</p><div className="flex flex-wrap gap-2"><button className={primary} onClick={() => setEditCampaign(true)}>Editar informações</button><Link to="/library" className={btn}>Biblioteca compartilhada</Link></div></div> :
           c && cat === 'Heróis' ? <div className={panel}><h2 className="font-display text-3xl font-bold">Elenco da aventura</h2><p className="my-3 text-mist">{c.heroes.filter(h => !h.hidden).length} heróis na seleção.</p><Link to={`/campaigns/${c.id}/heroes`} className={primary}>Abrir heróis</Link></div> :
             <>
               <div className="mb-4 flex flex-wrap items-end gap-3">
-                <div className="min-w-36 flex-1"><Field label="Buscar recurso"><input type="search" className={input} placeholder="Nome ou descrição" value={search} onChange={e => setSearch(e.target.value)} /></Field></div>
+                <div className="min-w-36 flex-1"><Field label="Buscar recurso"><input type="search" className={input} placeholder="Código, nome ou descrição" value={search} onChange={e => setSearch(e.target.value)} /></Field></div>
                 {!c && <Field label="Categoria"><select className={input} value={cat} onChange={e => setCat(e.target.value)}>{['Todos', ...cats].map(item => <option key={item}>{item}</option>)}</select></Field>}
                 <button className={btn} aria-pressed={fav} onClick={() => setFav(!fav)}><Icon name="star" size={16} />{fav ? 'Mostrar todos' : 'Favoritos'}</button>
-                <button className={primary} onClick={() => setEdit({ id: uid(), name: '', description: '', category: cat === 'Todos' ? cats[0] : cat })}>Novo recurso</button>
+                <button className={primary} onClick={()=>{const category=cat==='Todos'?cats[0]:cat;if(c)go(`/campaigns/${c.id}/configure/new?categoria=${encodeURIComponent(category)}`);else setEdit({id:uid(),name:'',description:'',category})}}>{cat==='Cenas e mapas'?'Nova cena / mapa':cat==='NPCs'?'Novo NPC':cat==='Inimigos e criaturas'?'Nova criatura':cat==='Objetos'?'Novo objeto':'Novo recurso'}</button>
               </div>
               {matches.length ? <div className={cat === 'Documentos' ? 'grid gap-3' : 'grid gap-3 lg:grid-cols-2'}>{matches.map(r => <article key={r.id} className={`${panel} flex flex-col`}>
+                {r.category !== 'Cenas e mapas' && <Art src={r.art} className={r.category==='NPCs'||r.category==='Inimigos e criaturas'?'mb-4 h-52 w-full rounded border border-line object-contain bg-night':'mb-4 h-36 w-full rounded border border-line object-contain bg-night'} />}
                 {r.category === 'Cenas e mapas' && <div className="relative mb-4"><Art src={sceneBackground(r)} className="aspect-[2/1] w-full rounded-sm border border-line object-cover" />{sceneMap(r)&&<Art src={sceneMap(r)} className="absolute right-2 bottom-2 h-[42%] w-[30%] rounded-sm border-2 border-gold object-cover" alt="Mapa associado"/>}</div>}
-                <div className="mb-2 flex items-start justify-between gap-2"><div className="min-w-0"><p className="text-sm text-gold">{r.category}</p><h2 className="font-display text-2xl leading-tight font-bold break-words">{r.name}</h2></div><button className={`${btn} !px-3 ${r.favorite ? '!bg-[#483923] !text-gold' : ''}`} aria-pressed={!!r.favorite} aria-label={r.favorite ? `Remover ${r.name} dos favoritos` : `Favoritar ${r.name}`} onClick={() => setEntries(entries.map(item => item.id === r.id ? { ...item, favorite: !item.favorite } : item))}><Icon name="star" size={17} /></button></div>
+                <div className="mb-2 flex items-start justify-between gap-2"><div className="min-w-0"><p className="text-sm text-gold">{r.code} · {r.category}</p><h2 className="font-display text-2xl leading-tight font-bold break-words">{r.name}</h2></div><button className={`${btn} !px-3 ${r.favorite ? '!bg-[#483923] !text-gold' : ''}`} aria-pressed={!!r.favorite} aria-label={r.favorite ? `Remover ${r.name} dos favoritos` : `Favoritar ${r.name}`} onClick={() => setEntries(entries.map(item => item.id === r.id ? { ...item, favorite: !item.favorite } : item))}><Icon name="star" size={17} /></button></div>
+                {r.category==='NPCs'&&<div className="mb-3 flex flex-wrap gap-2 text-xs text-gold">{r.fields?.occupation&&<span className="rounded border border-line px-2 py-1">{String(r.fields.occupation)}</span>}{r.fields?.merchant===true&&<span className="rounded border border-line px-2 py-1">Mercador · {r.stock?.length??0} ofertas</span>}{typeof r.fields?.health==='number'&&<span className="rounded border border-line px-2 py-1">Vida {r.fields.health}/{String(r.fields.maxHealth??'—')}</span>}</div>}
+                {r.category==='Cenas e mapas'&&<div className="mb-3 flex flex-wrap gap-2 text-xs text-gold">{r.environment?.ledColor&&<span className="flex items-center gap-1"><i className="size-3 rounded-full" style={{background:r.environment.ledColor}}/> LED</span>}<span>{[r.environment?.backgroundTrack,r.environment?.entryTrack,r.environment?.exitTrack].filter(Boolean).length} faixas</span><span>{r.environment?.npcIds?.length??0} NPCs na entrada</span></div>}
                 <p className="mb-4 flex-1 whitespace-pre-wrap break-words text-mist">{r.description || 'Sem descrição.'}</p>
-                <div className="flex flex-wrap gap-2"><button className={btn} onClick={() => setEdit(r)}>Editar</button><button className={btn} onClick={() => setEdit({ ...r, id: uid(), name: `${r.name} — cópia` })}>Duplicar</button>{!c && <button className={btn} onClick={() => { setTarget(game.campaigns.find(item => !item.archived)?.id ?? ''); setShare(r) }}>Adicionar à campanha</button>}</div>
+                <div className="flex flex-wrap gap-2">{c?<Link className={btn} to={`/campaigns/${c.id}/configure/${r.id}`}>{r.category==='NPCs'?'Abrir ficha':'Abrir cadastro'}</Link>:<button className={btn} onClick={()=>setEdit(r)}>Editar</button>}<button className={btn} onClick={() => setEdit({ ...r, id: uid(), code:undefined, name: `${r.name} — cópia` })}>Duplicar</button>{!c && <button className={btn} onClick={() => { setTarget(game.campaigns.find(item => !item.archived)?.id ?? ''); setShare(r) }}>Adicionar à campanha</button>}</div>
               </article>)}</div> : <Empty>{search || fav ? 'Nenhum recurso corresponde aos filtros.' : 'Nenhum recurso nesta categoria.'}</Empty>}
             </>}
         {notice && <p className="mt-4 text-gold" role="status">{notice}</p>}
       </section>
     </div>
-    {edit && <Modal title={edit.name ? 'Editar recurso' : 'Novo recurso'} close={() => setEdit(undefined)}><ResourceForm resource={edit} categories={cats.filter(item => !c || !['Informações da campanha', 'Heróis'].includes(item))} onSave={r => { setEntries(entries.some(item => item.id === r.id) ? entries.map(item => item.id === r.id ? r : item) : [...entries, r]); if (cat !== 'Todos') setCat(r.category); setEdit(undefined) }} /></Modal>}
+    {edit && <Modal wide title={edit.name||`Cadastrar ${edit.category.toLowerCase()}`} close={()=>setEdit(undefined)}><CatalogEditor resource={edit} resources={entries} categories={cats.filter(item=>!c||!['Informações da campanha','Heróis'].includes(item))} onSave={r=>{setEntries(upsertResource(entries,r));if(cat!=='Todos')setCat(r.category);setEdit(undefined)}}/></Modal>}
     {c && editCampaign && <Modal title="Informações da campanha" close={() => setEditCampaign(false)}><CampaignForm value={c} submit={value => { updateCampaign(value); setEditCampaign(false) }} /></Modal>}
     {share && <Modal title="Adicionar à campanha" close={() => setShare(undefined)}>
-      {target ? <form className="grid gap-4" onSubmit={e => { e.preventDefault(); const campaign = game.campaigns.find(item => item.id === target); if (campaign) { updateCampaign({ ...campaign, resources: [...campaign.resources, { ...share, id: uid() }] }); setNotice(`Recurso adicionado a ${campaign.name}.`) } setShare(undefined) }}><Field label="Campanha"><select className={input} value={target} onChange={e => setTarget(e.target.value)}>{game.campaigns.filter(item => !item.archived).map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></Field><button className={primary}>Adicionar {share.name}</button></form> : <Link to="/campaigns" className={btn}>Crie ou restaure uma campanha primeiro</Link>}
+      {target ? <form className="grid gap-4" onSubmit={e => { e.preventDefault(); const campaign = game.campaigns.find(item => item.id === target); if (campaign) { updateCampaign({ ...campaign, resources: upsertResource(campaign.resources,{ ...share, id: uid(),code:undefined }) }); setNotice(`Recurso adicionado a ${campaign.name}.`) } setShare(undefined) }}><Field label="Campanha"><select className={input} value={target} onChange={e => setTarget(e.target.value)}>{game.campaigns.filter(item => !item.archived).map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></Field><button className={primary}>Adicionar {share.name}</button></form> : <Link to="/campaigns" className={btn}>Crie ou restaure uma campanha primeiro</Link>}
     </Modal>}
+  </Shell>
+}
+
+function ResourceDetail({c,r,update}:{c:Campaign;r:Resource;update:(c:Campaign)=>void}){
+  const go=useContext(navContext)
+  const back=`/campaigns/${c.id}/configure?categoria=${encodeURIComponent(r.category)}`
+  return <Shell title={r.name||'Novo cadastro'} sub={`${r.code?r.code+' · ':''}${r.category} · ${c.name}`} back={back}>
+    <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(240px,310px)]">
+      <section className={panel+' catalog-full'}><CatalogEditor resource={r} resources={c.resources} categories={genres.filter(x=>!['Informações da campanha','Heróis'].includes(x))} onSave={value=>{update({...c,resources:upsertResource(c.resources,value)});go(back)}}/></section>
+      <aside className="grid gap-3 lg:sticky lg:top-3"><div className="overflow-hidden rounded border border-gold/40 bg-ink"><Art src={r.category==='Cenas e mapas'?sceneBackground(r):r.art} className={r.category==='NPCs'||r.category==='Inimigos e criaturas'?'aspect-[3/4] w-full object-cover object-top':'aspect-[4/3] w-full object-cover'}/><div className="p-4"><p className="text-xs text-gold">{r.code}</p><h2 className="font-display text-2xl">{r.name}</h2>{r.fields?.occupation&&<p className="text-sm text-gold">{String(r.fields.occupation)}</p>}<p className="mt-2 whitespace-pre-wrap text-sm text-mist">{r.description||'Sem resumo.'}</p></div></div>
+      {typeof r.fields?.health==='number'&&<div className={panel+' !p-3'}><p className="text-sm text-gold">Saúde</p><p className="font-display text-2xl">{r.fields.health} / {String(r.fields.maxHealth??'—')}</p><progress className="w-full accent-green-400" max={Number(r.fields.maxHealth)||1} value={r.fields.health}/></div>}
+      {r.fields?.merchant===true&&<div className={panel+' !p-3'}><p className="font-display text-lg text-gold">Comércio</p><p className="text-sm text-mist">{r.stock?.length??0} mercadorias cadastradas · Caixa: {String(r.fields.wallet??'—')} {String(r.fields.currency??'')}</p></div>}
+      </aside>
+    </div>
   </Shell>
 }
 
@@ -298,7 +326,7 @@ function SettingsView({ game, change }: { game: Game; change: (g: Game) => void 
       {tab === 'Áudio' && <><Field label={`Volume do teste: ${game.settings.audio}%`}><input className="h-11 accent-gold" type="range" min={0} max={100} value={game.settings.audio} onChange={e => save('audio', +e.target.value)} /></Field><button className={`${btn} justify-self-start`} onClick={() => testSound(game.settings.audio, setNotice)}>Testar som do navegador</button></>}
       {tab === 'Iluminação' && <p className="text-mist">Nenhum controlador conectado. A sessão pode ser jogada sem fita LED.</p>}
       {tab === 'Inteligência artificial' && <><Field label="Modo de mestragem preferido"><select className={input} value={game.settings.mode} onChange={e => save('mode', e.target.value)}>{['Mestre manual', 'Mestre assistido por IA', 'Mestre IA'].map(m => <option key={m}>{m}</option>)}</select></Field><label className="flex min-h-11 items-center gap-3"><input type="checkbox" className="size-5 accent-gold" checked={game.settings.spoilers} onChange={e => save('spoilers', e.target.checked)} /> Ocultar anotações privadas na mesa</label><p className="text-mist">Preferências locais. A demonstração não está conectada a um serviço de IA.</p></>}
-      {tab === 'Dados' && <><p className="text-mist">Campanhas e sessões ficam neste navegador. Exporte um backup antes de limpar os dados do site ou trocar de computador.</p><div className="flex flex-wrap gap-2"><button className={btn} onClick={() => download('backup-bebox', game)}>Exportar backup</button><label className={`${btn} cursor-pointer focus-within:outline-2 focus-within:outline-gold`}>Restaurar backup<input className="sr-only" aria-label="Restaurar backup JSON" type="file" accept=".json" onChange={async e => { const f = e.target.files?.[0]; e.target.value = ''; if (!f) return; try { setRestore(parseGame(await f.text())) } catch { setNotice('Arquivo inválido. Selecione um backup JSON do Bebox.') } }} /></label></div></>}
+      {tab === 'Dados' && <><p className="text-mist">Campanhas e sessões são salvas no banco local. O JSON inclui imagens recortadas e referências de áudio; a cópia completa do banco inclui também os arquivos de áudio.</p><div className="flex flex-wrap gap-2"><button className={btn} onClick={() => download('backup-bebox', game)}>Exportar backup</button><label className={`${btn} cursor-pointer focus-within:outline-2 focus-within:outline-gold`}>Restaurar backup<input className="sr-only" aria-label="Restaurar backup JSON" type="file" accept=".json" onChange={async e => { const f = e.target.files?.[0]; e.target.value = ''; if (!f) return; try { setRestore(parseGame(await f.text())) } catch { setNotice('Arquivo inválido. Selecione um backup JSON do Bebox.') } }} /></label></div></>}
       {notice && <p role="status" className="text-gold">{notice}</p>}
     </section>
     {restore && <Modal title="Restaurar backup?" close={() => setRestore(undefined)}><p className="mb-4 text-mist">Os dados locais serão substituídos pelo conteúdo do arquivo.</p><button className={primary} onClick={() => { change(restore); setRestore(undefined); setNotice('Backup restaurado.') }}>Confirmar restauração</button></Modal>}
@@ -319,50 +347,27 @@ function testSound(volume: number, notify: (s: string) => void) {
   } catch { notify('A saída de áudio não pôde ser testada neste navegador.') }
 }
 
-function Play({ game, change }: { game: Game; change: (g: Game) => void }) {
-  const go = useContext(navContext)
-  const preferred = new URLSearchParams(location.search).get('campanha')
-  const active = game.campaigns.filter(c => !c.archived)
-  const [campaignId, setCampaignId] = useState(active.find(c => c.id === preferred)?.id ?? active[0]?.id ?? '')
-  const [setup, setSetup] = useState<{ c: Campaign; s?: Session }>()
-  const [loads, setLoads] = useState(false)
-  const [table, setTable] = useState(game.settings.table)
-  const [notice, setNotice] = useState('')
-  const c = active.find(item => item.id === campaignId)
-  const saved = game.sessions.filter(s => active.some(item => item.id === s.campaignId) && !s.ended)
-  const last = saved.find(s => !preferred || s.campaignId === c?.id)
-  const lastCampaign = active.find(item => item.id === last?.campaignId)
-  const demo = active.find(item => item.id === 'vale-estelar')
-  function launch() {
-    if (!setup) return
-    const existing = setup.s
-    const number = Math.max(0, ...game.sessions.filter(s => s.campaignId === setup.c.id).map(s => s.number)) + 1
-    const s: Session = existing ? { ...existing, savedAt: new Date().toISOString() } : {
-      id: uid(), campaignId: setup.c.id, number, title: `Capítulo ${number}`, scene: setup.c.resources.find(r => r.category === 'Cenas e mapas')?.id ?? '', savedAt: new Date().toISOString(), notes: '',
-    }
-    change({ ...game, settings: { ...game.settings, table }, sessions: [s, ...game.sessions.filter(old => old.id !== s.id)] })
-    go(`/session/${s.id}/master`)
+function Play({game,change}:{game:Game;change:(g:Game)=>void}){
+  const go=useContext(navContext),preferred=new URLSearchParams(location.search).get('campanha')
+  const active=game.campaigns.filter(c=>!c.archived)
+  const [setup,setSetup]=useState<{c:Campaign;s?:Session}>(),[loads,setLoads]=useState<Campaign>(),[table,setTable]=useState(game.settings.table),[notice,setNotice]=useState('')
+  const ordered=[...active].sort((a,b)=>Number(b.id===preferred)-Number(a.id===preferred))
+  function launch(){
+    if(!setup)return
+    const existing=setup.s,number=Math.max(0,...game.sessions.filter(s=>s.campaignId===setup.c.id).map(s=>s.number))+1
+    const s:Session=existing?{...existing,savedAt:new Date().toISOString()}:{id:uid(),campaignId:setup.c.id,number,title:`Sessão ${number}`,scene:setup.c.resources.find(r=>r.category==='Cenas e mapas')?.id??'',savedAt:new Date().toISOString(),notes:''}
+    change({...game,settings:{...game.settings,table},sessions:[s,...game.sessions.filter(old=>old.id!==s.id)]});go(`/session/${s.id}/master`)
   }
-  return <Shell title="Jogar" sub="Mesa presencial" back={c && preferred ? `/campaigns/${c.id}` : '/'}>
-    <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-sm border border-gold/60 bg-ink p-4"><div><h2 className="font-display text-2xl font-bold">Mesa conectada ao motor RPG</h2><p className="text-sm text-mist">Sessão real, ações, combate, dados e saídas do servidor local.</p></div><div className="flex flex-wrap gap-2"><a href="/operator/desk" className={primary}>Abrir mesa real →</a><a href="/studio" className={btn}>Preparar campanha real</a></div></div>
-    <p className="mb-3 text-sm text-gold">Abaixo: bancada de demonstração e planejamento local (não envia dados ao motor).</p>
-    {c ? <div className="grid items-start gap-5 lg:grid-cols-[1.4fr_1fr]">
-      <div className="relative isolate flex min-h-[340px] flex-col justify-end overflow-hidden rounded-sm border border-gold/40 bg-ink p-6 sm:p-8">
-        <Art src={lastCampaign?.cover ?? c.cover} className="absolute inset-0 -z-20 size-full object-cover object-[center_34%]" />
-        <div className="absolute inset-0 -z-10 bg-[linear-gradient(0deg,#06131c,#06131cb0_46%,transparent)]" />
-        <p className={eyebrow}>{last ? 'Último ponto de salvamento' : 'Uma nova história'}</p><h2 className="mt-1 font-display text-4xl font-bold">{lastCampaign?.name ?? c.name}</h2>
-        {last && lastCampaign ? <><p className="mt-1 text-mist">Sessão {last.number} · {formatDate(last.savedAt)}</p><p className="mt-1 text-mist">{lastCampaign.resources.find(r => r.id === last.scene)?.name}</p><button className={`${primary} mt-4 self-start`} onClick={() => { setNotice(''); setSetup({ c: lastCampaign, s: last }) }}>Continuar última sessão</button></> : <p className="mt-2 max-w-md text-parchment">{c.description || 'Ainda não há sessão salva para esta campanha.'}</p>}
-      </div>
-      <div className={`${panel} grid gap-3`}>
-        <Field label="Selecionar campanha"><select className={input} value={campaignId} onChange={e => setCampaignId(e.target.value)}>{active.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></Field>
-        <button className={primary} onClick={() => { setNotice(''); setSetup({ c }) }}><Icon name="sword" size={17} /> Iniciar nova sessão</button>
-        <button className={btn} onClick={() => setLoads(true)}>Carregar sessão salva</button>
-        {demo && <button className={btn} onClick={() => { setNotice(''); setSetup({ c: demo }) }}>Modo demonstração</button>}
-      </div>
-    </div> : <Empty><div><p className="mb-4">Nenhuma campanha ativa para jogar.</p><Link className={btn} to="/campaigns">Abrir campanhas</Link></div></Empty>}
-    {loads && <Modal title="Sessões salvas" close={() => setLoads(false)}>
-      <div className="grid gap-2">{saved.length ? saved.map(s => <button className={`${btn} !justify-start text-left`} key={s.id} onClick={() => { const item = active.find(value => value.id === s.campaignId); if (item) { setLoads(false); setNotice(''); setSetup({ c: item, s }) } }}>{active.find(value => value.id === s.campaignId)?.name} · {s.title} · {formatDate(s.savedAt)}</button>) : <Empty>Nenhum ponto de salvamento ainda.</Empty>}</div>
-    </Modal>}
+  return <Shell title="Jogar" sub="Escolha sua campanha" back={preferred?`/campaigns/${preferred}`:'/'} actions={<Link to="/campaigns" className={btn}>Gerenciar campanhas</Link>}>
+    {ordered.length?<div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">{ordered.map(c=>{
+      const saved=game.sessions.filter(s=>s.campaignId===c.id&&!s.ended),last=saved[0]
+      return <article key={c.id} className="overflow-hidden rounded border border-gold/40 bg-ink shadow-lg">
+        <div className="relative isolate flex min-h-[280px] flex-col justify-end overflow-hidden p-4"><Art src={c.cover} className="absolute inset-0 -z-20 size-full object-cover"/><div className="absolute inset-0 -z-10 bg-linear-to-t from-night via-night/40 to-transparent"/><h2 className="font-display text-3xl font-bold leading-tight">{c.name}</h2><p className="mt-1 text-sm text-parchment">{c.system}</p></div>
+        <div className="grid gap-2 p-4"><p className="mb-1 text-xs text-mist">{last?`Última sessão: ${last.number} · ${formatDate(last.savedAt)}`:'Nenhuma sessão salva'}</p><button className={primary} onClick={()=>{setSetup({c});setNotice('')}}><Icon name="sword" size={17}/> Iniciar nova sessão</button><button className={btn} disabled={!saved.length} onClick={()=>setLoads(c)}>Carregar sessão salva ({saved.length})</button></div>
+      </article>
+    })}</div>:<Empty><div><p className="mb-3">Nenhuma campanha ativa.</p><Link to="/campaigns" className={primary}>Criar campanha</Link></div></Empty>}
+    <div className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded border border-line bg-ink/70 p-3"><p className="text-sm text-mist">As sessões acima salvam a preparação e as saídas do notebook. Para jogar com o motor de regras, use a mesa real.</p><div className="flex gap-2"><a className={btn} href="/studio">Preparar motor</a><a className={primary} href="/operator/desk">Abrir mesa real →</a></div></div>
+    {loads&&<Modal title={`Sessões salvas · ${loads.name}`} close={()=>setLoads(undefined)}><div className="grid gap-2">{game.sessions.filter(s=>s.campaignId===loads.id&&!s.ended).map(s=><button key={s.id} className={btn+' !justify-start text-left'} onClick={()=>{setSetup({c:loads,s});setLoads(undefined);setNotice('')}}>{s.title} · {formatDate(s.savedAt)}</button>)}</div></Modal>}
     {setup && <Modal title="Preparar a mesa" close={() => setSetup(undefined)}>
       <div className="grid gap-4">
         <p className="text-mist"><strong className="text-parchment">{setup.c.name}</strong> · Este notebook é a central do mestre.</p>
@@ -422,6 +427,8 @@ function PublicScreen({ id, map }: { id: string; map?: boolean }) {
     {data ? map ? <div className="absolute inset-0">{data.map ? <img src={data.map} className="size-full object-contain" alt="Mapa público" /> : <MapArt scene={data.sceneId} />}</div> : <>
       <Art src={data.cover} className="absolute inset-0 -z-20 size-full object-contain" />
       <div className="absolute inset-0 -z-10 bg-linear-to-t from-black/95 via-transparent to-transparent" />
+      {!!data.npcs?.length&&<div className="absolute inset-x-0 bottom-[22%] top-[7%] flex items-end justify-end gap-3 px-[5vw]">{data.npcs.map((npc,i)=><div key={i} className="relative h-full max-w-[24%] flex-1"><Art src={npc.art} alt={npc.name} className="h-full w-full rounded border border-gold/55 bg-night object-contain"/><p className="absolute inset-x-0 bottom-0 bg-night/90 p-2 text-center font-display text-lg text-parchment">{npc.name}</p></div>)}</div>}
+
       <div className="mt-auto w-full p-[6vw]"><p className={eyebrow}>Bebox RPG</p><h1 className="mt-2 font-display text-[clamp(2.5rem,6vw,7rem)] leading-none font-bold break-words">{data.title}</h1>{data.description && <p className="mt-3 max-w-2xl text-lg text-parchment">{data.description}</p>}</div>
     </> : <div className="grid place-items-center gap-3 text-center"><span className="text-gold"><Crest size={70} /></span><h1 className="font-display text-4xl font-bold">A aventura vai começar</h1><p className="text-mist">Aguardando {map ? 'o mapa' : 'a apresentação'} do mestre.</p></div>}
     <button className={`${btn} absolute top-3 right-3 opacity-0 hover:opacity-100 focus-visible:opacity-100`} onClick={() => { const task = document.fullscreenElement ? document.exitFullscreen?.() : document.documentElement.requestFullscreen?.(); if (task) void task.catch(() => setError('Tela cheia não disponível.')); else setError('Tela cheia não disponível.') }}>Alternar tela cheia</button>
@@ -436,6 +443,9 @@ function Master({ s, c, game, change }: { s: Session; c: Campaign; game: Game; c
   const go = useContext(navContext)
   const scenes = c.resources.filter(r => r.category === 'Cenas e mapas')
   const scene = scenes.find(r => r.id === s.scene)
+  const audio=useSceneAudio(c.resources,game.settings.audio,setNotice)
+  const sceneNpcs=c.resources.filter(r=>r.category==='NPCs'&&scene?.environment?.npcIds?.includes(r.id))
+
   const update = (v: Partial<Session>) => change({ ...game, sessions: [{ ...s, ...v, savedAt: new Date().toISOString() }, ...game.sessions.filter(old => old.id !== s.id)] })
   const dest = `/session/${s.id}`
   function publish(map: boolean, clear = false) {
@@ -444,22 +454,25 @@ function Master({ s, c, game, change }: { s: Session; c: Campaign; game: Game; c
       if (clear) localStorage.removeItem(key)
       else {
         if (!scene) return
-        const value: PublicPresentation = { title: scene.name, description: map ? '' : publicText.trim(), cover: map ? undefined : sceneBackground(scene) ?? c.cover, map: map ? sceneMap(scene) : undefined, sceneId: map ? scene.id : undefined }
+        const value: PublicPresentation = { title: scene.name, description: map ? '' : publicText.trim(), cover: map ? undefined : sceneBackground(scene) ?? c.cover, map: map ? sceneMap(scene) : undefined, sceneId: map ? scene.id : undefined, npcs:map?undefined:sceneNpcs.map(n=>({name:n.name,art:n.art})) }
         localStorage.setItem(key, JSON.stringify(value))
       }
       setNotice(clear ? 'Saída pública limpa.' : map ? 'Mapa publicado na saída local.' : 'Cena publicada na TV local.')
     } catch { setNotice('O navegador bloqueou a sincronização local.') }
   }
   return <main className="mx-auto grid min-h-dvh max-w-[1700px] content-start gap-3 p-4 lg:h-dvh lg:grid-rows-[auto_minmax(0,1fr)_auto] lg:content-stretch">
-    <header className="flex flex-wrap items-center justify-between gap-2 border-b border-gold/30 pb-3"><div className="min-w-0"><p className="text-sm text-gold">{c.name} · Sessão {s.number} · Exploração local · demonstração</p><h1 className="font-display text-3xl leading-tight font-bold break-words">{scene?.name ?? 'Sem cena selecionada'}</h1></div><div className="flex flex-wrap items-center gap-2"><p className="text-sm text-mist">Salvo: {formatDate(s.savedAt)}</p><button className={btn} onClick={() => { update({}); go(`/campaigns/${c.id}/history`) }}>Pausar sessão</button></div></header>
+    <header className="flex flex-wrap items-center justify-between gap-2 border-b border-gold/30 pb-3"><div className="min-w-0"><p className="text-sm text-gold">{c.name} · Sessão {s.number} · Mesa de preparação</p><h1 className="font-display text-3xl leading-tight font-bold break-words">{scene?.name ?? 'Sem cena selecionada'}</h1></div><div className="flex flex-wrap items-center gap-2"><p className="text-sm text-mist">Salvo: {formatDate(s.savedAt)}</p><button className={btn} onClick={() => { update({}); go(`/campaigns/${c.id}/history`) }}>Pausar sessão</button></div></header>
     <div className="grid min-h-0 gap-3 lg:grid-cols-[220px_minmax(0,1fr)_250px]">
-      <aside className={`${panel} !p-3 lg:overflow-auto`}><h2 className="mb-3 font-display text-2xl font-bold">Cenas e mapas</h2><div className="grid gap-2">{scenes.map(item => <button className={`${btn} !justify-start text-left ${item.id === s.scene ? '!bg-[#463522] !text-gold' : ''}`} key={item.id} aria-pressed={item.id === s.scene} onClick={() => { update({ scene: item.id }); setPublicText(''); setNotice('') }}>{item.name}</button>)}</div>{!scenes.length && <Link className={btn} to={`/campaigns/${c.id}/configure`}>Adicionar cena</Link>}<Link className={`${btn} mt-4 w-full`} to={`/campaigns/${c.id}/heroes`}>Consultar heróis</Link></aside>
+      <aside className={`${panel} !p-3 lg:overflow-auto`}><h2 className="mb-3 font-display text-2xl font-bold">Cenas e mapas</h2><div className="grid gap-2">{scenes.map(item => <button className={`${btn} !justify-start text-left ${item.id === s.scene ? '!bg-[#463522] !text-gold' : ''}`} key={item.id} aria-pressed={item.id === s.scene} onClick={() => { update({ scene: item.id }); setPublicText(''); setNotice(''); if(audio.enabled&&scene?.id!==item.id)void audio.transition(item) }}><span><span className="block text-xs text-gold">{item.code}</span>{item.name}</span></button>)}</div>{!scenes.length && <Link className={btn} to={`/campaigns/${c.id}/configure`}>Adicionar cena</Link>}<Link className={`${btn} mt-4 w-full`} to={`/campaigns/${c.id}/heroes`}>Consultar heróis</Link></aside>
       <section className="relative isolate flex min-h-80 flex-col overflow-hidden rounded-sm border border-gold/35 bg-ink lg:min-h-0">
         {mode === 'Mapa' && scene ? <div className="absolute inset-0 -z-10">{sceneMap(scene) ? <img src={sceneMap(scene)} className="size-full object-contain" alt="Mapa da cena" /> : <MapArt scene={scene.id} />}</div> : <Art src={sceneBackground(scene) ?? c.cover} className="absolute inset-0 -z-10 size-full object-cover object-center" />}
         <div className="flex flex-wrap items-center gap-2 bg-night/90 p-2"><p className="mr-auto px-2 text-sm text-gold">Prévia privada</p>{['Cena', 'Mapa'].map(m => <button className={`${btn} ${m === mode ? '!bg-[#463522] !text-gold' : ''}`} key={m} aria-pressed={mode === m} onClick={() => setMode(m)}>{m}</button>)}</div>
+        {mode==='Cena'&&sceneNpcs.length>0&&<div className="flex flex-1 items-end justify-end gap-2 p-4">{sceneNpcs.map(n=><div key={n.id} className="relative h-40 max-w-[30%]"><Art src={n.art} alt={n.name} className="h-full w-full rounded border border-gold/60 bg-night object-contain"/><p className="absolute bottom-0 inset-x-0 bg-night/80 p-1 text-center text-sm">{n.name}</p></div>)}</div>}
         {scene && <p className="mt-auto bg-night/90 p-3 text-parchment">{scene.description}</p>}
       </section>
       <aside className={`${panel} !p-3 lg:overflow-auto`}><h2 className="mb-3 font-display text-2xl font-bold">Mesa do mestre</h2>
+        {scene&&<section className="mb-3 grid gap-2 rounded border border-line bg-night/80 p-3"><h3 className="font-display text-lg text-gold">Ambiente</h3><button className={audio.enabled?btn:primary} onClick={()=>audio.enabled?audio.stop():void audio.transition(scene)}>{audio.enabled?'Parar áudio':'Ativar áudio da cena'}</button>{audio.playing&&<p className="text-xs text-mist">Tocando: {audio.playing}</p>}<div className="flex items-center gap-2 text-sm text-mist"><span className="size-4 rounded-full border border-line" style={{background:scene.environment?.ledColor??'#3a4650'}}/>LED {scene.environment?.ledColor??'sem cor'} · {scene.environment?.brightness??70}%</div><p className="text-xs text-mist">Perfil LED; sem controlador físico.</p></section>}
+
         {!game.settings.spoilers && <Field label="Anotações privadas"><textarea className={input} rows={5} value={s.notes} onChange={e => update({ notes: e.target.value })} /></Field>}
         <div className="mt-4"><Field label="Texto para a TV (opcional)"><textarea className={input} rows={3} value={publicText} onChange={e => setPublicText(e.target.value)} /></Field></div>
         <div className="mt-3 grid gap-2"><button className={primary} disabled={!scene} onClick={() => publish(false)}>Publicar cena na TV</button><button className={btn} disabled={!scene} onClick={() => publish(true)}>Publicar mapa</button><button className={btn} onClick={() => publish(false, true)}>Limpar TV</button></div>
@@ -471,12 +484,7 @@ function Master({ s, c, game, change }: { s: Session; c: Campaign; game: Game; c
 }
 
 function PrivateApp({ path }: { path: string }) {
-  const [game, setGame] = useState(gameStorage.load)
-  const [warning, setWarning] = useState('')
-  function change(value: Game) {
-    try { gameStorage.save(value); setWarning('') } catch { setWarning('O navegador não conseguiu salvar. Exporte um backup antes de fechar a aba.') }
-    setGame(value)
-  }
+  const {game,change,ready,status,failure,retry}=useWorkbench()
   useEffect(() => {
     document.documentElement.style.fontSize = game.settings.large ? '18px' : ''
     return () => { document.documentElement.style.fontSize = '' }
@@ -492,13 +500,16 @@ function PrivateApp({ path }: { path: string }) {
   else if (section === 'campaigns' && !id) view = <Campaigns game={game} change={change} />
   else if (campaign && !page) view = <CampaignView campaign={campaign} game={game} change={change} />
   else if (campaign && page === 'heroes') view = <Heroes c={campaign} heroId={detail} update={updateCampaign} />
+  else if (campaign && page === 'configure' && detail==='new') { const requested=new URLSearchParams(location.search).get('categoria');const category=requested&&genres.includes(requested)&&!['Heróis','Informações da campanha'].includes(requested)?requested:'Cenas e mapas'; view=<ResourceDetail c={campaign} r={{id:uid(),name:'',category,description:''}} update={updateCampaign}/> }
+  else if (campaign && page === 'configure' && detail && campaign.resources.some(r=>r.id===detail)) view=<ResourceDetail c={campaign} r={campaign.resources.find(r=>r.id===detail)!} update={updateCampaign}/>
   else if (campaign && page === 'configure') view = <Resources game={game} change={change} c={campaign} />
   else if (campaign && page === 'history') view = <History c={campaign} game={game} change={change} />
   else if (session && sessionCampaign && !session.ended && page === 'master') view = <Master s={session} c={sessionCampaign} game={game} change={change} />
   else if (section === 'library') view = <Resources game={game} change={change} />
   else if (section === 'settings') view = <SettingsView game={game} change={change} />
-  else view = <Shell title="Trilha não encontrada"><Empty>Este capítulo não existe neste navegador ou foi encerrado. <Link className={`${btn} mt-3`} to="/">Voltar ao início</Link></Empty></Shell>
-  return <>{warning && <p role="alert" className="border-b border-gold bg-[#583b24] p-3 text-center text-parchment">{warning}</p>}<div key={path}>{view}</div></>
+  else view = <Shell title="Trilha não encontrada"><Empty>Este capítulo não existe no banco local ou foi encerrado. <Link className={`${btn} mt-3`} to="/">Voltar ao início</Link></Empty></Shell>
+  if(!ready)return <main className="grid min-h-dvh place-items-center px-6"><div className={panel}><h1 className="font-display text-3xl">Bebox RPG</h1><p className="my-4" role="status">{status}</p>{failure&&<button className={primary} onClick={retry}>Tentar novamente</button>}</div></main>
+  return <>{failure&&<div role="alert" className="flex flex-wrap items-center justify-center gap-2 border-b border-gold bg-[#583b24] p-3 text-parchment">{status}<button className={btn} onClick={retry}>Tentar salvar</button><button className={btn} onClick={()=>download('rascunho-bebox',game)}>Exportar rascunho</button></div>}{!failure&&path!=='/'&&<span role="status" className="fixed bottom-2 right-3 z-50 rounded border border-line bg-night/95 px-2 py-1 text-xs text-mist">{status}</span>}<div key={path}>{view}</div></>
 }
 export default function App() {
   const [locationKey, setLocation] = useState(() => location.pathname + location.search)

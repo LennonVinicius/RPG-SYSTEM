@@ -44,8 +44,12 @@ python3.13 scripts/dev.py setup
 A página `http://127.0.0.1:8000/` abre o menu de jogo quando existe o build; sem ele, a mesa real continua em `/operator/desk`.
 
 - **Jogar → Abrir mesa real**: usa o backend Python e permite retomar uma sessão pareada ou iniciar um ensaio fictício. Os botões TV/projetor abrem as visualizações públicas reais.
-- **Campanhas e Organizar**: planejamento/demonstração local com arquivos JSON; ainda não sincroniza os cadastros com o SQLite do motor.
+- **Campanhas**: caderno de planejamento persistido no SQLite, com recorte de imagens, cadastros especializados, áudio e sessão de preparação. Ainda não sincroniza automaticamente com o mundo de execução do motor. A biblioteca compartilhada fica dentro da configuração da campanha.
 - **Preparar campanha real**: abre o estúdio existente do backend, sem compartilhar estado privado com as telas.
 - O ensaio ilustrado reaproveita as artes importadas (quando o build está disponível), incluindo mapa da taverna aprovado somente para o mundo fictício; a campanha real deve ter suas próprias artes aprovadas.
 
 Não é necessário manter o servidor Node ligado durante a sessão. A API, autenticação do operador, projeções públicas, dados e regras permanecem no backend.
+
+### Atualização do caderno de campanha
+
+Veja [matriz sem spoilers e comandos de atualização](docs/development/biblia-integration.md). A migração 0035 acrescenta o armazenamento privado do caderno e da biblioteca de áudio, mantendo as partidas anteriores.
