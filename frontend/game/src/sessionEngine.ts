@@ -3,7 +3,7 @@ import type { Campaign } from './game'
 export type Engine = {worldId:string; master:string; operator:string}
 export type Sheet = {hp:number;max_hp:number;hero_points:number;conditions:string[]}
 export type Actor = {id:string;name:string;kind:string;sheet:Sheet|null}
-export type Fight = {revision:number;active:boolean;round:number;index:number;order:{actor_id:string;initiative:number}[]}
+export type Fight = {timed_conditions?:{actor_id:string;condition:string;remaining_turns:number|null}[];revision:number;active:boolean;round:number;index:number;order:{actor_id:string;initiative:number}[]}
 export type Desk = {token:string;revision:number;contacts:{id:string;name:string;shop:boolean}[];actors:{id:string;name:string;coins:number;items:Record<string,number>}[];offers:{npc_id:string;item_id:string;name:string;buy_price:number|null;sell_price:number|null;available:boolean}[];table:{pending:boolean;combat_active:boolean;party:{inventory:{item_id:string;name:string;quantity:number}[]}[]}}
 const prefix='/api/v1/director'
 export const requestId=()=>crypto.randomUUID()

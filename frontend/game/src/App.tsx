@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { art, sceneArt, download, formatDate, genres, libraryGenres, newCampaign, newHero, parseCampaign, parseGame, presentationKey, uid, upsertResource, attributes } from './game'
+import TacticalMap,{useTableLayout,useTableHeroes,publishHeroes,readHeroes,type TableHero} from './TacticalMap'
 import ImageCrop from './ImageCrop'
 import CatalogEditor from './CatalogEditor'
 import { useWorkbench } from './workbench'
@@ -404,14 +405,13 @@ function History({ c, game, change }: { c: Campaign; game: Game; change: (g: Gam
 function MapArt({ scene }: { scene?: string }) {
   const ruins = scene === 'ruinas', woods = scene === 'floresta'
   return <svg role="img" aria-label="Mapa esquemático demonstrativo visto de cima" viewBox="0 0 960 540" className="size-full" preserveAspectRatio="xMidYMid meet">
-    <defs><pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse"><path d="M40 0H0v40" fill="none" stroke="#f4e7cb" strokeOpacity=".16" /></pattern></defs>
     <rect width="960" height="540" fill={woods ? '#213e31' : ruins ? '#323b47' : '#302b26'} />
     {woods || ruins ? <><path d="M-20 390Q200 245 400 360T820 235Q900 170 980 205" stroke={woods ? '#7b7951' : '#6f96a0'} strokeWidth="58" fill="none" />{Array.from({ length: 18 }, (_, i) => woods ? <circle key={i} cx={65 + i * 108 % 860} cy={(i % 2 ? 85 : 430) + i * 71 % 92} r={26 + i * 7 % 28} fill={i % 2 ? '#395b39' : '#426641'} stroke="#172b25" strokeWidth="5" /> : <rect key={i} x={45 + i * 137 % 800} y={(i % 2 ? 80 : 410) + i * 29 % 69} width="64" height="34" fill="#647482" stroke="#1b2837" strokeWidth="5" />)}</> : <>
       <rect x="142" y="65" width="675" height="392" rx="12" fill="#70563d" stroke="#191e22" strokeWidth="15" /><path d="M220 162h520v-48H220Z" fill="#90683f" stroke="#342d22" strokeWidth="5" />
       {[270, 480, 690].map(x => <g key={x}><rect x={x - 67} y="258" width="134" height="80" rx="16" fill="#60422d" stroke="#352a21" strokeWidth="5" /><path d={`M${x - 41} 242h82m-82 112h82`} stroke="#a17b53" strokeWidth="12" strokeLinecap="round" /></g>)}
       <path d="M428 455h104" stroke="#ad895a" strokeWidth="16" />
     </>}
-    <rect width="960" height="540" fill="url(#grid)" />
+
   </svg>
 }
 function getPublic(key: string): PublicPresentation | null {
@@ -423,13 +423,14 @@ function PublicScreen({ id, map }: { id: string; map?: boolean }) {
   function read(){try{const raw=localStorage.getItem(bundle);if(raw)return (JSON.parse(raw)[map?'map':'tv']??null) as PublicPresentation|null}catch{}return getPublic(key)}
   const [data, setData] = useState(read)
   const [error, setError] = useState('')
+  const [layout]=useTableLayout(id,data?.sceneId??'');const heroes=useTableHeroes(id)
   useEffect(() => {
     const sync = (e: StorageEvent) => { if (e.key === key || e.key === bundle || e.key === null) setData(read()) }
     window.addEventListener('storage', sync)
     return () => window.removeEventListener('storage', sync)
   }, [key,bundle])
   return <main className="relative isolate grid min-h-dvh place-items-center overflow-hidden bg-[#080e13]">
-    {data ? map ? <div className="absolute inset-0">{data.map ? <img src={data.map} className="size-full object-contain" alt="Mapa público" /> : <MapArt scene={data.sceneId} />}</div> : <>
+    {data ? map ? <div className="absolute inset-0"><TacticalMap src={data.map} fallback={<MapArt scene={data.sceneId}/>} layout={layout} heroes={heroes}/></div> : <>
       <Art src={data.cover} className="absolute inset-0 -z-20 size-full object-contain" />
       <div className="absolute inset-0 -z-10 bg-linear-to-t from-black/95 via-transparent to-transparent" />
       {!data.shop&&!!data.npcs?.length&&<div className="absolute inset-x-0 bottom-[22%] top-[7%] flex items-end justify-end gap-3 px-[5vw]">{data.npcs.map((npc,i)=><div key={i} className="relative h-full max-w-[24%] flex-1"><Art src={npc.art} alt={npc.name} className="h-full w-full rounded border border-gold/55 bg-night object-contain"/><p className="absolute inset-x-0 bottom-0 bg-night/90 p-2 text-center font-display text-lg text-parchment">{npc.name}</p></div>)}</div>}
@@ -442,6 +443,9 @@ function PublicScreen({ id, map }: { id: string; map?: boolean }) {
 }
 function Master({ s, c, game, change, saveStatus }: { s: Session; c: Campaign; game: Game; change: (g: Game) => void; saveStatus: string }) {
   const [mode, setMode] = useState('Cena')
+  const [editingMap,setEditingMap]=useState(false),[tableHeroes,setTableHeroes]=useState<TableHero[]>(()=>readHeroes(s.id))
+  const [layout,setLayout]=useTableLayout(s.id,s.scene)
+  useEffect(()=>{try{publishHeroes(s.id,tableHeroes)}catch{setNotice('Não foi possível sincronizar as fichas do projetor. Verifique o espaço local.')}},[s.id,tableHeroes])
   const [notice, setNotice] = useState('')
   const [end, setEnd] = useState(false)
   const [heroBar,setHeroBar]=useState<HTMLDivElement|null>(null),[actionBar,setActionBar]=useState<HTMLDivElement|null>(null)
@@ -463,7 +467,7 @@ function Master({ s, c, game, change, saveStatus }: { s: Session; c: Campaign; g
   function publish(map:boolean,clear=false){try{if(!scene&&!clear)return;const out=outputs();out[map?'map':'tv']=clear?null:snapshot(map);localStorage.setItem(bundleKey,JSON.stringify(out));setNotice(clear?'Saída limpa.':map?'Mapa publicado.':'Cena publicada.')}catch{setNotice('Falha ao publicar a saída.')}} 
   function patchTV(patch:Partial<PublicPresentation>,publishIfEmpty=false){try{const out=outputs();if(!out.tv){if(!publishIfEmpty||!scene)return;out.tv=snapshot(false)}out.tv={...out.tv,...patch};localStorage.setItem(bundleKey,JSON.stringify(out))}catch{setNotice('Falha ao atualizar a TV.')}}
   async function activate(){if(!scene||activating)return;setActivating(true);try{localStorage.setItem(bundleKey,JSON.stringify({tv:snapshot(false),map:snapshot(true)}));setActiveScene(scene.id);setNotice('Cena e mapa publicados.');void audio.transition(scene);const color=scene.environment?.ledColor??(c.id==='vale-estelar'?({taverna:'#bc7837',floresta:'#308c6c',ruinas:'#5968bc'} as Record<string,string>)[scene.id]:undefined);if(!color)return;await workbenchRequest('/lighting',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({color,brightness:scene.environment?.brightness??70})})}catch(e){setNotice('Falha de iluminação/publicação: '+(e instanceof Error?e.message:'falha'));}finally{setActivating(false)}}
-  return <main className="mx-auto grid min-h-dvh max-w-[1700px] content-start gap-3 p-4 md:h-dvh md:grid-rows-[auto_minmax(0,1fr)_auto] md:content-stretch">
+  return <main className="master-compact mx-auto grid min-h-dvh max-w-[1700px] content-start gap-2 p-2 md:h-dvh md:grid-rows-[auto_minmax(0,1fr)_auto] md:content-stretch">
     <header className="relative z-20 flex flex-wrap items-center justify-between gap-2 border-b border-gold/30 pb-3">
       <div className="flex min-w-0 flex-1 items-center gap-3">
         <details ref={sessionMenu} className="relative shrink-0" onKeyDown={e=>{if(e.key==='Escape'){closeSessionMenu();sessionMenu.current?.querySelector('summary')?.focus()}}}>
@@ -491,19 +495,20 @@ function Master({ s, c, game, change, saveStatus }: { s: Session; c: Campaign; g
         <button className={primary+' !min-h-11'} disabled={!scene||activating} onClick={()=>void activate()}><Icon name="star"/>{activating?'Iniciando…':activeScene===scene?.id?'Reativar tudo':'Iniciar tudo'}</button>
       </div>
     </header>
-    <div className={`grid min-h-0 gap-3 ${scenesCollapsed?'md:grid-cols-[48px_minmax(0,1fr)_250px]':'md:grid-cols-[188px_minmax(0,1fr)_250px]'}`}>
+    <div className={`grid min-h-0 gap-3 ${scenesCollapsed?'md:grid-cols-[42px_minmax(0,1fr)_200px]':'md:grid-cols-[158px_minmax(0,1fr)_200px]'}`}>
       <aside className={`${panel} !p-2 md:overflow-auto`} aria-label="Cenas e mapas">
         <div className="flex items-center justify-between gap-1">{!scenesCollapsed&&<h2 className="font-display text-xl font-bold">Cenas e mapas</h2>}<button type="button" className={btn+' !min-h-9 !px-2'} title={scenesCollapsed?'Expandir cenas':'Recolher cenas'} aria-label={scenesCollapsed?'Expandir cenas':'Recolher cenas'} aria-expanded={!scenesCollapsed} onClick={()=>setScenesCollapsed(x=>!x)}><Icon name={scenesCollapsed?'arrow':'back'} size={18}/></button></div>
         {!scenesCollapsed&&<><input className={input+" my-3"} aria-label="Pesquisar cenas e mapas" placeholder="Nome ou código…" value={search} onChange={e=>setSearch(e.target.value)}/><div className="grid gap-2">{scenes.filter(item=>(item.name+" "+(item.code??"")).toLocaleLowerCase().includes(search.toLocaleLowerCase())).map(item => <button className={`${btn} !justify-start text-left ${item.id === s.scene ? '!bg-[#463522] !text-gold' : ''}`} key={item.id} aria-pressed={item.id === s.scene} onClick={() => { update({ scene: item.id }); setNotice('') }}><span><span className="block text-xs text-gold">{item.code}</span>{item.name}</span></button>)}</div>{!scenes.length && <Link className={btn} to={`/campaigns/${c.id}/configure`}>Adicionar cena</Link>}</>}
       </aside>
-      <div className={`grid min-h-0 min-w-0 gap-2 ${interactionOpen?'md:grid-rows-[minmax(130px,1fr)_minmax(260px,2fr)]':'md:grid-rows-[minmax(0,1fr)]'}`}>
-      <section className="relative isolate flex min-h-48 flex-col overflow-hidden rounded-sm border border-gold/35 bg-ink md:min-h-0">
-        {mode === 'Mapa' && scene ? <div className="absolute inset-0 -z-10">{sceneMap(scene) ? <img src={sceneMap(scene)} className="size-full object-contain" alt="Mapa da cena" /> : <MapArt scene={scene.id} />}</div> : <Art src={sceneBackground(scene) ?? c.cover} className={`absolute inset-0 -z-10 size-full object-center object-cover`} />}
-        <div className="flex flex-wrap items-center gap-2 bg-night/90 p-2"><p className="mr-auto px-2 text-sm text-gold">Prévia privada</p>{['Cena', 'Mapa'].map(m => <button className={`${btn} ${m === mode ? '!bg-[#463522] !text-gold' : ''}`} key={m} aria-pressed={mode === m} onClick={() => setMode(m)}>{m}</button>)}</div>
+      <div className="grid min-h-0 min-w-0 gap-2 md:flex md:flex-col">
+      <section className="relative isolate flex min-h-48 flex-col overflow-hidden rounded-sm border border-gold/35 bg-ink md:min-h-0 md:flex-1">
+        {mode !== 'Mapa' && <Art src={sceneBackground(scene) ?? c.cover} className={`absolute inset-0 -z-10 size-full object-center object-cover`} />}
+        <div className="flex flex-wrap items-center gap-2 bg-night/90 p-2"><p className="mr-auto px-2 text-sm text-gold">Prévia privada</p>{['Cena', 'Mapa'].map(m => <button className={`${btn} ${m === mode ? '!bg-[#463522] !text-gold' : ''}`} key={m} aria-pressed={mode === m} onClick={() => {setMode(m);if(m!=='Mapa')setEditingMap(false)}}>{m}</button>)}{mode==='Mapa'&&<button className={btn} aria-pressed={editingMap} onClick={()=>setEditingMap(!editingMap)}>{editingMap?'Concluir ajuste':'Ajustar mesa'}</button>}</div>
+        {mode==='Mapa'&&scene&&<div className="relative flex-1 min-h-0"><TacticalMap key={scene.id} src={sceneMap(scene)} fallback={<MapArt scene={scene.id}/>} layout={layout} heroes={tableHeroes} onChange={setLayout} editing={editingMap}/></div>}
         {mode==='Cena'&&sceneNpcs.length>0&&<div className="flex flex-1 items-end justify-end gap-2 p-4">{sceneNpcs.map(n=><div key={n.id} className="relative h-40 max-w-[30%]"><Art src={n.art} alt={n.name} className="h-full w-full rounded border border-gold/60 bg-night object-contain"/><p className="absolute bottom-0 inset-x-0 bg-night/80 p-1 text-center text-sm">{n.name}</p></div>)}</div>}
-        {scene && !interactionOpen && <p className="mt-auto bg-night/90 p-3 text-parchment">{scene.description}</p>}
+        {scene && !interactionOpen && mode!=='Mapa' && <p className="mt-auto bg-night/90 p-3 text-parchment">{scene.description}</p>}
       </section>
-        <div className={interactionOpen?'rounded-lg border border-gold/35 bg-[#192e3b] p-3 min-h-0 overflow-auto':'hidden'} aria-label="Painel de ações"><SessionControls key={s.id} s={s} c={c} heroBar={heroBar} actionBar={actionBar} onPanelChange={setInteractionOpen} onFocusMode={setScenesCollapsed} onShop={(shop:PublicShop|undefined)=>patchTV({shop,battle:undefined},!!shop)} onBattle={(active,turn,round)=>patchTV({shop:undefined,battle:active?{turn:turn??'',round:round??1}:undefined})} onDialogue={(name,line)=>patchTV({shop:undefined,description:name+': '+line})}/></div>
+        <div className={interactionOpen?'rounded-lg border border-gold/35 bg-[#192e3b] p-3 min-h-0 overflow-auto md:max-h-[43%] md:shrink-0':'hidden'} aria-label="Painel de ações"><SessionControls key={s.id} s={s} c={c} heroBar={heroBar} actionBar={actionBar} onParty={setTableHeroes} onPanelChange={setInteractionOpen} onFocusMode={setScenesCollapsed} onShop={(shop:PublicShop|undefined)=>patchTV({shop,battle:undefined},!!shop)} onBattle={(active,turn,round)=>patchTV({shop:undefined,battle:active?{turn:turn??'',round:round??1}:undefined})} onDialogue={(name,line)=>patchTV({shop:undefined,description:name+': '+line})}/></div>
       </div>
       <aside className={`${panel} !p-3 md:overflow-auto`} aria-label="Grupo"><h2 className="mb-3 font-display text-xl font-bold">Heróis</h2><div ref={setHeroBar}/></aside>
     </div>

@@ -1,0 +1,14 @@
+import {useState} from 'react'
+import type {Actor,Fight} from './sessionEngine'
+export type EffectCommand={actor_id:string;condition:string;duration:'turns'|'combat_end'|'remove';turns?:number}
+export default function EffectsPanel({actors,fight,hero,disabled,onCommand,onBack}:{actors:Actor[];fight:Fight;hero:string;disabled:boolean;onCommand:(command:EffectCommand)=>Promise<void>;onBack:()=>void}){
+ const participants=actors.filter(a=>a.sheet&&fight.order.some(p=>p.actor_id===a.id))
+ const [target,setTarget]=useState(hero),[name,setName]=useState(''),[duration,setDuration]=useState<'turns'|'combat_end'>('turns'),[turns,setTurns]=useState(1)
+ const selected=participants.find(a=>a.id===target)??participants[0]
+ return <section className="effects-hud">
+ <div className="effects-list"><label>Personagem <select aria-label="Alvo do estado" value={selected?.id??''} onChange={e=>setTarget(e.target.value)}>{participants.map(a=><option key={a.id} value={a.id}>{a.name}</option>)}</select></label>
+ <div className="effects-tags">{(selected?.sheet?.conditions??[]).map(condition=>{const timed=fight.timed_conditions?.find(e=>e.actor_id===selected.id&&e.condition===condition);return <div className="effects-tag" key={condition}><span>{condition}<small>{timed?timed.remaining_turns===null?'Até fim do combate':timed.remaining_turns+' turno(s) próprio(s)':'Sem duração automática'}</small></span><button disabled={disabled} aria-label={'Remover '+condition} onClick={()=>void onCommand({actor_id:selected.id,condition,duration:'remove'})}>×</button></div>})}{!selected?.sheet?.conditions.length&&<p>Nenhum estado ativo.</p>}</div></div>
+ <form onSubmit={e=>{e.preventDefault();if(selected&&name.trim())void onCommand({actor_id:selected.id,condition:name.trim(),duration,turns:duration==='turns'?turns:undefined})}}><label>Estado aplicado <input aria-label="Nome do estado" maxLength={40} value={name} onChange={e=>setName(e.target.value)} placeholder="Ex.: Aturdido"/></label><label>Duração <select aria-label="Duração do estado" value={duration} onChange={e=>setDuration(e.target.value as typeof duration)}><option value="turns">Turnos próprios</option><option value="combat_end">Fim do combate</option></select></label>{duration==='turns'&&<label>Turnos <input aria-label="Turnos do estado" type="number" min={1} max={100} value={turns} onChange={e=>setTurns(+e.target.value)}/></label>}<button className="hud-main" disabled={disabled||!selected||!name.trim()||selected.sheet?.conditions.includes(name.trim())||(duration==='turns'&&(!Number.isInteger(turns)||turns<1||turns>100))}>Aplicar estado</button></form>
+ <div className="effects-note"><small>Registre um efeito já resolvido pelo mestre. O motor controla a duração; ajuste os dados do ataque conforme a regra aprovada. Não consome itens nem PH.</small><button className="hud-secondary" onClick={onBack}>Voltar ao combate</button></div>
+ </section>
+}

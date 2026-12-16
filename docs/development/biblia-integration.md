@@ -52,3 +52,28 @@ git pull --ff-only
 )
 ```
 O comando init-db aplica as migrações pendentes; não recria nem apaga o banco. Caso precise de nova instalação Python com uv, crie `.venv` via `uv venv --python 3.13 .venv` e instale com `uv pip install --python .venv/bin/python -r requirements-dev.txt -c constraints-py313.txt`.
+
+## V1.47 — mesa física, consumíveis e efeitos (revisão dirigida)
+
+Consulta da versão de 1.212 páginas: pp.410–411, 422–428, 618 e 1174 (não leitura integral). As propostas autorais não homologadas continuam propostas; não exportar conteúdo narrativo ou importar estoque presumido. A grade visual não substitui as áreas narrativas do RPG nem presume distância em metros.
+
+### Entrega: mesa tática
+- A prévia ocupa o espaço restante; o painel de ações tem altura natural limitada a 43% da região central; a interface e os comandos inferiores foram compactados. Mapa sem recorte; grade quadrada sobre a área real da imagem, colunas ajustáveis (4–36), coordenadas e contraste. O mapa esquemático usa a mesma grade.
+- Ajustar mesa: arraste os HUDs, escolha herói e gire em passos de 90°, ajuste posição X/Y, escala e visibilidade; padrão para quatro assentos. Configuração local por sessão/cena. Projetor recebe a configuração ao vivo no mesmo perfil do navegador, e recebe exclusivamente nome, retrato público, PV/PH, condições e indicação de turno, sem segredos ou ficha. TV permanece sem barras de vida. Miniaturas são físicas; ainda não há detecção automática nem medição de distância por quadrícula.
+- Estados e efeitos: novo controle usa `/combat/timed-condition` e `/combat/command`; duração por turnos próprios ou fim do combate, remoção e expiração reais pelo backend. Não é aplicação automática de modificadores, nem transação de consumível; o mestre registra o efeito já arbitrado (a ficha privada e o projetor sincronizam após comando). Não confundir condição permanente com efeito temporário.
+
+### Modelo do motor a implementar (ordem recomendada)
+| Prioridade | Entidade/processo | Requisitos e critérios |
+|---|---|---|
+| P0 | Definição versionada de efeito | Origem (proeza, magia, munição, bebida, objeto), alvo, gatilho, modificador contextual na ação/reação, duração (turno próprio, cena, até uso, descanso ou tratamento), cancelamento, exclusão/empilhamento, público/privado. Não tratar qualquer estado como bônus numérico. |
+| P0 | Aplicação/expiração | Evento transacional com revisão de ator/mundo, idempotência, origem e duração; primeiro resolver teste físico e custos, depois efeitos; impedir efeito duplicado; refletir em HUD e ficha. Separar registro manual já entregue da resolução automática pendente. |
+| P0 | Consumível / unidade | ID único, definição/versão, titular/portador, localização, quantidade, identificação pública, estado de produção/aquisição/uso; estoque e cobrança atômicos. Não materializar doses a partir de catálogo nem repor automaticamente. |
+| P0 | Poção mágica (p.411,618) | Escola/foco/nível, preparador e Teimosia registrada. Preparar: Cozinhar com a Teimosia do mago, dificuldade nível+1, custo apenas com sucesso; uso: Teimosia registrada, dificuldade nível, reação pertinente, custo próprio em sucesso. SM dedicados não são reutilizados; PH e consumo em falha conforme regra/acordo; registrar destino do suporte/insumo. |
+| P0 | Doses e proezas específicas (p.427,1174) | Bebida comum não é dose encantada; dose + PH + movimento + limite por cena, bônus/penalidade de ataque/reação e três turnos próprios para a proposta de Pontaria; bloquear se não homologada. Munições especiais possuem estoque separado, espaços, custos e efeitos; não importar números candidatos como fatos. |
+| P1 | Receitas, fabricação, desmontagem | Conhecimento, ingrediente específico, bancada/cena segura, produção por evento, capacidade, origem, custos, perda/recuperação sem duplicação. Sem sistema de proficiência novo. |
+| P1 | Formas e equipamentos | Perfil alternativo, custos de transformação, preservação dos recursos, estados e equipamentos; proezas e modificadores pertinentes ao contexto, sem empilhamento indevido. Integrar motor de formas/guia existente em vez de duplicá-lo. |
+| P1 | Recuperação, XP/PH, aprendizagem | Recuperação por regra, progressão baseada em eventos, registro de concessões e razões; não converter lucro, tentativa ou catálogo diretamente em XP. |
+| P1 | Economia, mercados e contratos | Estoques finitos por local, custo/valor regional, preço de compra/venda, propriedade, consignação, demanda e caixa, contratos/receitas realistas por fato registrado. |
+| P2 | Mundo persistente e IA | NPCs com rotina, memória, relações, conhecimento limitado, ações livres, missão/facção, rumor e consequência; efeitos da IA precisam de confirmação mecânica e publicação sem segredos. |
+
+Referências de UX (não regras importadas): Foundry VTT Scenes e Tokens (grade/alinhamento, rotação), Baldur's Gate 3 Potions/Elixirs (efeitos temporários, categorias e substituição), Daggerheart SRD Consumables (gatilhos e uso único), Ordem Paranormal RPG de Cellbit e coautores (sistema de mesa próprio). Manter a regra do RPG escolhido e as decisões formalmente homologadas.
