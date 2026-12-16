@@ -57,3 +57,37 @@ def test_audio_private_deduplicated_and_retrievable(tmp_path):
         assert c.get(PATH+"/audio/"+audio["id"],headers=h).content==track
         assert c.get(PATH+"/audio/"+audio["id"],headers=v).status_code==401
         assert c.get(PATH+"/audio/"+audio["id"],headers=h).headers["cache-control"]=="no-store"
+
+
+def test_lighting_requires_master_and_explicit_private_address(tmp_path, monkeypatch):
+    settings=Settings(tmp_path/"lighting.sqlite")
+    upgrade_database(settings)
+    monkeypatch.delenv("BEBOX_WLED_IP",raising=False)
+    with client(settings) as c:
+        keys=c.post(BASE+"/sessions",json={}).json()
+        h={"Authorization":"Bearer "+keys["master_token"]}
+        payload={"color":"#bc7837","brightness":70}
+        assert c.post(PATH+"/lighting",json=payload).status_code==401
+        assert c.post(PATH+"/lighting",headers=h,json=payload).json()=={"status":"unconfigured"}
+        assert c.post(PATH+"/lighting",headers=h,json=payload|{"brightness":101}).status_code==422
+        monkeypatch.setenv("BEBOX_WLED_IP","169.254.169.254")
+        assert c.post(PATH+"/lighting",headers=h,json=payload).status_code==503
+        monkeypatch.setenv("BEBOX_WLED_IP","192.168.1.20")
+        import http.client
+        import json
+        sent={}
+        class Fake:
+            def __init__(self,host,port,timeout):
+                sent["host"]=host
+            def request(self,method,path,body,headers):
+                sent.update(method=method,path=path,body=json.loads(body))
+            def getresponse(self):
+                class R:
+                    status=200
+                    def read(self,n):return b'{"success":true}'
+                return R()
+            def close(self):pass
+        monkeypatch.setattr(http.client,"HTTPConnection",Fake)
+        assert c.post(PATH+"/lighting",headers=h,json=payload).json()=={"status":"applied"}
+        assert sent["host"]=="192.168.1.20" and sent["path"]=="/json/state"
+        assert sent["body"]["seg"][0]["col"]==[[188,120,55]]

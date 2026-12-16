@@ -31,3 +31,13 @@ Veja README. `npm ci && npm run build` em `frontend/game`, depois iniciar FastAP
 - Suite Node: 19 testes aprovados.
 - Chromium headless 1366×768, banco SQLite temporário: menu → Jogar → abrir mesa real → iniciar ensaio. Quatro retratos, mapa aprovado e carregado no iframe e projetor separado, compra real de mapa de treino por 3 moedas (10 → 7), diálogo de Mabel exibido na TV sem trocar o mapa do projetor, HUD completo sem rolagem vertical da TV (768/768), sem exceções JavaScript.
 - Ensaios não substituem a prova com hardware real. O ambiente de teste não usa a campanha privada nem as credenciais do proprietário.
+
+## Mesa unificada (ensaio integrado)
+
+- Em **Jogar → O Vale Estelar → Começar sessão**, pesquisar cenas pelo nome/código; seleção é privada até **Iniciar tudo**.
+- O botão publica TV e mapa juntos no mesmo navegador, inicia os áudios vinculados (saída/entrada/fundo) e envia o perfil de iluminação ao WLED opcional. A trilha sintetizada original é exclusiva do ensaio quando não há faixa cadastrada.
+- Abra TV e mapa em janelas do mesmo perfil de navegador e mova para os monitores estendidos. Os heróis/vida/PH ficam privados no notebook. O mapa é a arte publicada; as miniaturas físicas são movimentadas pelo grupo.
+- **Preparar exemplo jogável** cria um mundo SQLite isolado, ligado ao identificador da sessão neste perfil de navegador. A campanha e a Bíblia reais não são importadas. O ensaio tem quatro heróis, mercadora Vespa e guardião de treino. Compras/vendas e presentes alteram o estoque real; combate registra iniciativa, faces físicas, dano e turnos. Para proezas avançadas use o controle complementar autorizado.
+- Ação livre: registrar tentativa, confirmar plano, informar dados quando necessário e aprovar a narração. IA local é opcional e depende do Ollama/modelo qwen3:1.7b instalado. Mudanças mecânicas não são inferidas do texto livre.
+- Para WLED, inicie o servidor com `BEBOX_WLED_IP=192.168.x.x` (substituir pelo IPv4 privado real do seu controlador, sem URL). O adaptador envia cor sólida e brilho ao segmento 0 pela API local. Sem configuração, o áudio e as telas continuam funcionando. Outros protocolos e homologação física pendentes.
+- Estado do motor persistido no banco; vínculo e autorização do ensaio ficam no armazenamento local do mesmo perfil de navegador. Exportar JSON do planejamento não equivale a backup completo do mundo de execução. Nenhuma vinculação automática com catálogo de campanhas personalizadas.

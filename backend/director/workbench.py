@@ -147,3 +147,48 @@ def get_audio(request: Request, aid: str):
         if not row:
             raise HTTPException(404, "Áudio não cadastrado")
         return Response(row.content, media_type=row.mime, headers={**HEADERS, "X-Content-Type-Options": "nosniff"})
+
+
+@router.post(BASE + "/lighting")
+async def lighting(request: Request):
+    """Optional WLED on an explicitly configured private IPv4 LAN address."""
+    import ipaddress
+    import os
+    import re
+    import http.client
+    from starlette.concurrency import run_in_threadpool
+    local_only(request)
+    with request.app.state.engine.connect() as conn:
+        master(conn, request)
+    try:
+        body = json.loads(await bounded(request, 1024))
+        color, brightness = body["color"], body["brightness"]
+        if set(body) != {"color", "brightness"} or not isinstance(color, str) or not re.fullmatch(r"#[0-9a-fA-F]{6}", color) or type(brightness) is not int or not 0 <= brightness <= 100:
+            raise ValueError()
+    except (ValueError, TypeError, KeyError):
+        raise HTTPException(422, "Perfil de iluminação inválido") from None
+    address = os.environ.get("BEBOX_WLED_IP", "").strip()
+    if not address:
+        return reply({"status": "unconfigured"})
+    try:
+        ip = ipaddress.IPv4Address(address)
+        if not any(ip in ipaddress.IPv4Network(net) for net in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")):
+            raise ValueError()
+    except ValueError:
+        raise HTTPException(503, "Configure um IPv4 privado para WLED") from None
+
+    def apply():
+        connection = http.client.HTTPConnection(str(ip), 80, timeout=3)
+        try:
+            payload = {"on": brightness > 0, "bri": round(brightness * 255 / 100), "seg": [{"id": 0, "fx": 0, "col": [[int(color[i:i+2],16) for i in (1,3,5)]]}]}
+            connection.request("POST", "/json/state", json.dumps(payload), {"Content-Type": "application/json"})
+            response = connection.getresponse()
+            data = json.loads(response.read(8192))
+            if response.status != 200 or data.get("success") is not True:
+                raise ValueError()
+        except (OSError, ValueError, http.client.HTTPException, AttributeError):
+            raise HTTPException(503, "WLED não confirmou a alteração") from None
+        finally:
+            connection.close()
+    await run_in_threadpool(apply)
+    return reply({"status": "applied"})
