@@ -136,7 +136,8 @@ def reply(content, status=200):
 
 @router.get("/", include_in_schema=False)
 def home():
-    return RedirectResponse("/operator/desk")
+    from backend.director.game_frontend import built
+    return RedirectResponse("/game/" if built() else "/operator/desk")
 
 
 @router.get("/master", include_in_schema=False)
@@ -229,3 +230,4 @@ def close_session(request: Request):
     except SQLAlchemyError:
         raise HTTPException(503, "Database unavailable") from None
     return reply({"status": "closed"})
+

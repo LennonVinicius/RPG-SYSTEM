@@ -1,0 +1,51 @@
+@import 'tailwindcss';
+
+@theme {
+  --font-sans: system-ui, sans-serif;
+  --font-display: Georgia, serif;
+  --font-carved: Georgia, serif;
+  --color-night: #111d2c;
+  --color-ink: #192c3e;
+  --color-parchment: #f4e7cb;
+  --color-gold: #e4bc70;
+  --color-mist: #c6c7b9;
+  --color-line: #ffffff25;
+}
+
+@keyframes ember {
+  0%, 100% { opacity: .38; transform: translateY(0); }
+  50% { opacity: .9; transform: translateY(-11px); }
+}
+
+@layer base {
+  body {
+    min-width: 320px;
+    background: #111d2c;
+    color: #f4e7cb;
+  }
+
+  button:not(:disabled) { cursor: pointer; }
+  button:disabled { opacity: .5; }
+  option { background: #192c3e; color: #f4e7cb; }
+
+  html {
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  :where(a, button, input, select, textarea, summary, [role='button'], [role='tab']):focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      scroll-behavior: auto !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}

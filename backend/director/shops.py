@@ -130,6 +130,10 @@ def page():
 def sample_script():
     return FileResponse(ROOT/'sample-start.js',headers=HEADERS)
 
+@router.get('/live/assets/desk-game.css',include_in_schema=False)
+def game_css():
+    return FileResponse(ROOT/'desk-game.css',headers=HEADERS)
+
 @router.get('/live/assets/desk.js',include_in_schema=False)
 def script():
     return FileResponse(ROOT/'desk.js',headers=HEADERS)
@@ -275,3 +279,4 @@ def dialogue(request:Request,body:DeskDialogue):
             return reply({'status':'recorded','replayed':False})
     except SQLAlchemyError:
         raise HTTPException(503,'Conversation not confirmed; retry same request') from None
+

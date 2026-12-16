@@ -1,32 +1,24 @@
-# Frontend unificado — direção de arte e integração
+# Frontend unificado — entrega 1
 
-## Referências e escopo
-Os esboços do proprietário definem a composição, não a paleta literal. A importação `import/bebox-rpg-frontend` (2c6df7c) mistura Figma Make e Lovable. Preservar ambas as origens até inventariar os ZIPs e validar a compilação. A base funcional é `feat/f01-python-foundation`; não reescrever seu histórico nem substituir o motor.
+Origem: branch `import/bebox-rpg-frontend` (2c6df7c), Figma Make (`src.zip`, `figma.zip`, `public.zip`) + Lovable (arquivos planos e artes). Base: `feat/frontend-integration` (c8922d1), que preserva o motor da fundação.
 
-## Contrato visual
-- Menu principal: arte em tela cheia, navegação à direita (Jogar, Organizar, Campanhas, Configurações).
-- Campanhas e histórico: capas em galeria, criação explícita quando aplicável.
-- Campanha: título à esquerda, arte dominante, opções à direita.
-- Heróis: retratos de corpo em composição horizontal; ficha individual com navegação à esquerda e retrato à direita.
-- Mesa: navegação lateral esquerda, mapa dominante e prévia de cena intercambiável à direita.
-- Configuração: categorias à esquerda, galeria de cenas/mapas, NPCs, objetos, combate, documentos, itens, armas e rituais.
-- Editor: cena e mapa lado a lado, NPCs e objetos associados.
+## Decisões
+- **Figma:** reaproveitar a navegação React, menu cinematográfico, campanhas, fichas de heróis, biblioteca, histórico e editor; separar de infraestrutura de exportação Figma.
+- **Lovable:** reaproveitar as artes panorâmicas, mapas ilustrados e retratos (inspecionados lado a lado), tokens azul noturno/pergaminho/dourado e quatro personagens fictícios. Não portar a Central do Mestre de Lovable, que era uma tela pendente, nem sua simulação de regras como motor real.
+- Menu principal e campanha com opções à direita, galeria de capas, retratos de heróis, categorias à esquerda. Ficha individual com retrato à direita. Imagens locais, fontes de sistema, sem CDN.
+- Editor de cena com imagem de TV e mapa distintos, exibidos lado a lado; upload local de imagens, persistência e exportação da bancada.
+- Mesa real `/operator/desk`: mapa autorizado como área principal, prévia de TV alternável sem republicar, cenas/NPCs à esquerda, heróis abaixo, ações e comércio à direita. Integração pelos endpoints existentes, sem criar um segundo motor. A navegação de combate usa o controlador de combate Python existente.
+- O menu inicia em `/game/` se o bundle estiver compilado. A rota antiga `/operator/desk` permanece disponível; sem build, a raiz continua abrindo a mesa real.
+- Operação separada de planejamento/demonstração local (localStorage e publicação local, em abas do mesmo navegador). O modo local é para dados fictícios, não uma fronteira de autenticação.
+- O ensaio real pode registrar artes fornecidas nos endpoints de arte existentes e atribuí-las apenas ao mundo fictício recém-criado. A geometria da projeção real continua conforme o motor; mapa artístico precisa de calibragem e aprovação do vínculo completo.
+- Nenhum segredo, banco, credencial, campanha real ou novo mecanismo de regras adicionado.
 
-## Direção provisória
-Aproveitar os tokens Lovable de azul noturno, pergaminho, dourado e turquesa; avaliar artes e composição Figma antes de congelar a identidade. Tipografia legível, foco visível, navegação por teclado, movimento reduzido, fontes locais licenciadas ou fallback de sistema. Sem dependência de internet para jogar.
+## Pendências explícitas
+- Migrar cadastros locais (campanhas, heróis, editor e histórico) para APIs privadas reais.
+- Unificar visual das demais páginas legadas de combate, IA, áudio e estúdio; as rotas existentes permanecem funcionais.
+- Validar licença das artes importadas antes de redistribuição externa; elas foram fornecidas pelo proprietário no repositório.
+- Adicionar perfis de LED e integração WLED após escolher controlador. Testes com TV/projetor físicos e fita LED ainda pendentes.
+- Tratar casos de perda de credenciais de pareamento e retomada de mundos em outras máquinas pela recuperação existente.
 
-## Integração
-Backend Python é a fonte de verdade. Reutilizar os contratos existentes, verificar implementação antes de mapear rotas. Separar operador restrito, estúdio privado e projeções públicas. Nunca enviar segredos ao navegador público. Preservar TV/projetor independentes, modo mapas impressos, miniaturas físicas e operação sem IA. Não portar o demo-engine como motor real.
-
-## Evidências e gates
-Inspecionados: AGENTS.md, package.json, package (1).json, ambas configurações Vite, index.html, index.tsx, __root.tsx, styles.css, READMEs e docs/routes.md. O manifesto principal e index.html pertencem ao Figma; manifesto alternativo e rotas TanStack pertencem ao Lovable. A estrutura interna dos ZIPs e a aparência renderizada ainda não foram verificadas.
-
-- [ ] Inventariar arquivos e ZIPs das duas origens; verificar licenças das artes.
-- [ ] Executar builds isolados e comparar telas renderizadas.
-- [ ] Inventariar rotas/API reais e testes do backend atualizado.
-- [ ] Consolidar componentes e tokens em uma implementação, sem alterar contratos privados.
-- [ ] Integrar navegação, campanhas, heróis, mesa, biblioteca e editor.
-- [ ] Testar persistência, sincronização, ausência de spoilers, acessibilidade, offline e regressão.
-- [ ] Validar em notebook, tablet, TV e projetor antes de merge.
-
-Nenhuma tela ou build está homologada nesta etapa. Trabalhar na branch feat/frontend-integration e reconciliar mudanças paralelas antes de integrar.
+## Execução
+Veja README. `npm ci && npm run build` em `frontend/game`, depois iniciar FastAPI. O frontend não precisa de internet, Node ativo, Supabase ou nova base durante a sessão.

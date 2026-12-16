@@ -45,7 +45,8 @@ def test_dashboard_routes(tmp_path):
         assert c.get('/live/assets/navigation.js').status_code==200
 
 
-def test_main_entry_no_longer_legacy_direction(tmp_path):
+def test_main_entry_no_longer_legacy_direction(tmp_path, monkeypatch):
+    monkeypatch.setattr("backend.director.game_frontend.built", lambda: False)
     s=Settings(tmp_path/'entry.db');upgrade_database(s)
     with client(s) as c:
         for route in ('/','/master'):
@@ -60,3 +61,4 @@ def test_main_entry_no_longer_legacy_direction(tmp_path):
         h,_,_=setup(c)
         assert c.get(BASE+'/sample-package').status_code==401
         assert len(c.get(BASE+'/sample-package',headers=h).json()['configuration']['actors'])==4
+
