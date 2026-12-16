@@ -13,6 +13,7 @@ from backend.director.live import ROOT, HEADERS, PublicSnapshot, reply, public_r
 from backend.director.guided_dialogue import contacts
 from backend.director.contextual_art import select,scene_thumbnail
 from backend.world.journey import active
+from backend.inventory.capacity import ensure_tradeable
 from backend.world.sandbox import Identifier, ResolvedAction, actor, item_name, qty, move_stock, MAX_QUANTITY, checked_uuid, previous_event, append_event
 from backend.combat.tracker import combat
 from backend.cinema.library import get as scene
@@ -130,6 +131,10 @@ def page():
 def sample_script():
     return FileResponse(ROOT/'sample-start.js',headers=HEADERS)
 
+@router.get('/live/assets/desk-game.css',include_in_schema=False)
+def game_css():
+    return FileResponse(ROOT/'desk-game.css',headers=HEADERS)
+
 @router.get('/live/assets/desk.js',include_in_schema=False)
 def script():
     return FileResponse(ROOT/'desk.js',headers=HEADERS)
@@ -185,6 +190,7 @@ def deal(request:Request,body:Deal):
             equipped=conn.execute(text('SELECT count(*) FROM world_loadout WHERE world_id=:w AND actor_id=:a AND item_id=:i'),{'w':wid,'a':seller,'i':body.item_id}).scalar_one()
             if equipped and qty(conn,wid,seller,body.item_id)-body.quantity<1:
                 raise HTTPException(409,'Unequip item before selling')
+            ensure_tradeable(conn,wid,body.item_id)
             move_stock(conn,wid,buyer,seller,'coin',total)
             move_stock(conn,wid,seller,buyer,body.item_id,body.quantity)
             name=item_name(conn,wid,body.item_id)
@@ -275,3 +281,4 @@ def dialogue(request:Request,body:DeskDialogue):
             return reply({'status':'recorded','replayed':False})
     except SQLAlchemyError:
         raise HTTPException(503,'Conversation not confirmed; retry same request') from None
+

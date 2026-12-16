@@ -11,6 +11,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
 from backend.director.live import HEADERS, ROOT, local_only, master, reply
+from backend.inventory.capacity import ensure_space, ensure_tradeable
 
 router = APIRouter()
 BASE = '/api/v1/director/worlds'
@@ -146,6 +147,7 @@ def transfer(request: Request, wid: str, body: Transfer):
             for aid in body.witnesses:
                 actor(conn,wid,aid)
             if body.success:
+                ensure_space(conn,wid,body.destination,{body.item:body.quantity})
                 if qty(conn,wid,body.destination,body.item) + body.quantity > MAX_QUANTITY:
                     raise HTTPException(409, 'Destination quantity limit')
                 updated = conn.execute(text('UPDATE world_inventory SET quantity=quantity-:q WHERE world_id=:w AND actor_id=:a AND item_id=:i AND quantity>=:q'), {'w':wid,'a':body.source,'i':body.item,'q':body.quantity})
@@ -227,6 +229,7 @@ def item_name(conn, wid, iid):
 
 
 def move_stock(conn, wid, source, destination, item, quantity):
+    ensure_space(conn,wid,destination,{item:quantity})
     if qty(conn, wid, destination, item) + quantity > MAX_QUANTITY:
         raise HTTPException(409, 'Destination quantity limit')
     changed = conn.execute(text('UPDATE world_inventory SET quantity=quantity-:q WHERE world_id=:w AND actor_id=:a AND item_id=:i AND quantity>=:q'), {'w': wid, 'a': source, 'i': item, 'q': quantity})
@@ -254,6 +257,7 @@ def purchase(request: Request, wid: str, body: Purchase):
             name = item_name(conn, wid, body.item)
             for aid in body.witnesses:
                 actor(conn, wid, aid)
+            ensure_tradeable(conn,wid,body.item)
             # Both legs and the event use a single transaction. An error rolls back both.
             move_stock(conn, wid, body.buyer, body.seller, 'coin', total)
             move_stock(conn, wid, body.seller, body.buyer, body.item, body.quantity)
@@ -327,3 +331,4 @@ def inspect_inventory(request: Request, wid: str, body: Inspection):
             return reply(append_event(conn, wid, body.request_id, {'kind': 'inspection', 'request': proposed, 'result': result}, {body.actor_id: description}))
     except SQLAlchemyError:
         raise HTTPException(503, 'Database unavailable; retry with same request id') from None
+

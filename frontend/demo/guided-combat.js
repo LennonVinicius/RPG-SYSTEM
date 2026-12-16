@@ -1,7 +1,7 @@
 "use strict";
 (() => {
  const el=id=>document.getElementById(id),base='/api/v1/operator/combat',key='bebox-guided-combat-outbox-v1';let token=null,state=null,busy=false,pending=null;
- try{token=sessionStorage.getItem('bebox-operator-v1');const p=JSON.parse(sessionStorage.getItem(key));if(p?.credential===token)pending=p;}catch{}
+ try{token=location.hash.slice(1)||sessionStorage.getItem('bebox-operator-v1');if(location.hash&&token){sessionStorage.setItem('bebox-operator-v1',token);history.replaceState(null,'',location.pathname+location.search);}const p=JSON.parse(sessionStorage.getItem(key));if(p?.credential===token)pending=p;}catch{}
  const status=s=>el('status').textContent=s;
  for(const [id,label] of [['attack','Ataque'],['reaction','Reação opcional']]){
   const s=document.createElement('section');s.className='card stack';s.innerHTML='<h3>'+label+'</h3><label>Faces iniciais<input id="'+id+'-initial" maxlength="400"></label><label>Faces extras<input id="'+id+'-extra" maxlength="400"></label><label>Limiar<select id="'+id+'-threshold"><option value="4">4+</option><option value="3">3+</option><option value="5">5+</option></select></label><label>Quantidade base antes do bônus de 1 PH (opcional)<input id="'+id+'-base" type="number" min="1" max="98"></label><details><summary>Repetição de dados iniciais (1 PH)</summary><label>Faces originais<input id="'+id+'-original" maxlength="400"></label><label>Posições repetidas (a partir de 1)<input id="'+id+'-indices" maxlength="400"></label></details>';el('rolls').append(s);
@@ -41,3 +41,4 @@
  function changed(e){if(e.target.id!=='special-move-confirm')el('special-move-confirm').checked=false;if(e.target.id!=='form-confirm')el('form-confirm').checked=false;if(e.target.id!=='confirm')el('confirm').checked=false;if(e.target.id!=='hero-confirm')el('hero-confirm').checked=false;controls();}document.addEventListener('input',changed);document.addEventListener('change',changed);
  if(token)act(refresh);else status('Abra o link autorizado do operador.');controls();
 })();
+
