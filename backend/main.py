@@ -28,6 +28,7 @@ from backend.documents.handouts import router as document_router
 from backend.campaigns.sessions import router as campaign_router
 from backend.campaigns.rewards import router as rewards_router
 from backend.inventory.equipment import router as equipment_router
+from backend.inventory.workshop import router as workshop_router
 from backend.director.dashboard import router as dashboard_router
 from backend.director.operator import router as operator_router
 from backend.rules.group_routes import router as group_router
@@ -86,6 +87,7 @@ def create_app(settings: Settings | None = None):
     app.include_router(campaign_router)
     app.include_router(rewards_router)
     app.include_router(equipment_router)
+    app.include_router(workshop_router)
     app.include_router(dashboard_router)
     app.include_router(operator_router)
     app.include_router(group_router)
