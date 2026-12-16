@@ -1,11 +1,12 @@
-import {useEffect,useRef,useState,type FormEvent,type ReactNode} from 'react'
+import {useEffect,useRef,useState,type FormEvent} from 'react'
+import HudDialog from './HudDialog'
 import DiceEntry,{explosionCapacity,validExplosions} from './DiceEntry'
 import type {Actor,Fight} from './sessionEngine'
 import {requestId} from './sessionEngine'
 
 export const categories={weapon:'Armas',equipment:'Equipamentos',accessory:'Acessórios',potion:'Poções',food:'Alimentos',ammo:'Munições',ingredient:'Ingredientes',material:'Materiais',treasure:'Tesouros',artifact:'Artefatos',quest:'Missões',personal:'Objetos pessoais',tool:'Ferramentas',recipe:'Livros e receitas',collectible:'Colecionáveis',other:'Outros'} as const
 type Category=keyof typeof categories
-const glyphs:Record<Category,string>={weapon:'⚔',equipment:'⛨',accessory:'◈',potion:'⚗',food:'◒',ammo:'➶',ingredient:'❧',material:'▦',treasure:'◉',artifact:'✦',quest:'▤',personal:'♧',tool:'⚒',recipe:'▥',collectible:'★',other:'◆'}
+const glyphs:Record<Category,string>={weapon:'⚔︎',equipment:'⛨',accessory:'◈',potion:'⚗︎',food:'◒',ammo:'➶',ingredient:'❧',material:'▦',treasure:'◉',artifact:'✦',quest:'▤',personal:'♧',tool:'⚒︎',recipe:'▥',collectible:'★',other:'◆'}
 const slots={weapon:'Arma',armor:'Armadura',accessory:'Acessório',focus:'Foco',other:'Outro'} as const
 type Slot=keyof typeof slots
 type Effect={kind:'heal';hp:number}|{kind:'condition';name:string;duration:'turns'|'combat_end';turns:number|null}
@@ -20,14 +21,9 @@ type DialogKind='craft'|'acquire'|'register'|'recipe'|'capacity'|'equipment'|'us
 const actionLabel:Record<Exclude<DialogKind,null>,string>={craft:'Fabricar',acquire:'Registrar aquisição',register:'Cadastrar item',recipe:'Cadastrar receita',capacity:'Capacidade da bolsa',equipment:'Criar equipamento único',use:'Usar consumível',transfer:'Entregar item',discard:'Descartar item'}
 const field='inventory-field'
 const num=(v:number,min:number,max:number)=>Number.isInteger(v)&&v>=min&&v<=max
-function Icon({item,art}:{item:Item;art:(name:string)=>string|undefined}){const src=art(item.name);return src?<img src={src} alt=""/>:<span aria-hidden="true" className="item-glyph">{glyphs[item.category]??'◆'}</span>}
-function Dialog({title,children,onClose,disabled}:{title:string;children:ReactNode;onClose:()=>void;disabled:boolean}){
- const ref=useRef<HTMLDialogElement>(null)
- useEffect(()=>{const el=ref.current;if(el&&!el.open)el.showModal();return()=>{if(el?.open)el.close()}},[])
- return <dialog ref={ref} className="inventory-dialog" onCancel={e=>{e.preventDefault();if(!disabled)onClose()}} aria-label={title}><header><h2>{title}</h2><button className="hud-secondary" type="button" disabled={disabled} onClick={onClose} aria-label="Fechar janela">×</button></header>{children}</dialog>
-}
+function Icon({item,art}:{item:Item;art:(name:string)=>string|undefined}){const src=art(item.name);return src?<img src={src} alt=""/>:<span aria-hidden="true" className={"item-glyph item-symbol symbol-"+item.category}>{glyphs[item.category]??"◆"}</span>}
 export default function InventoryPanel({data,hero,actors,fight,disabled,shop,art,onAction}:Props){
- const [tab,setTab]=useState<'Bolsa'|'Equipamentos'|'Receitas'>('Bolsa'),[search,setSearch]=useState(''),[category,setCategory]=useState('all'),[selected,setSelected]=useState(''),[recipeId,setRecipeId]=useState(''),[dialog,setDialog]=useState<DialogKind>(null),[feedback,setFeedback]=useState('')
+ const [tab,setTab]=useState<'Bolsa'|'Equipamentos'|'Receitas'>('Bolsa'),[search,setSearch]=useState(''),[category,setCategory]=useState('all'),[selected,setSelected]=useState(''),[recipeId,setRecipeId]=useState(''),[dialog,setDialog]=useState<DialogKind>(null),[feedback,setFeedback]=useState(''),[manage,setManage]=useState(false)
  const retry=useRef<{key:string;rid:string}|null>(null)
  const active=fight?.active===true, current=fight?.order[fight.index]?.actor_id
  const owner=data.actors.find(a=>a.id===hero),owned=data.stock.filter(x=>x.actor_id===hero),quantityOf=(id:string)=>owned.find(x=>x.item_id===id)?.quantity??0
@@ -35,7 +31,7 @@ export default function InventoryPanel({data,hero,actors,fight,disabled,shop,art
  const bag=data.items.filter(i=>i.id!=='coin'&&quantityOf(i.id)>0&&(!search||i.name.toLowerCase().includes(search.toLowerCase()))&&(category==='all'||i.category===category))
  const item=bag.find(i=>i.id===selected),recipes=data.recipes.filter(r=>r.known_by.includes(hero)),selectedRecipe=recipes.find(r=>r.id===recipeId)??recipes[0]
  const equipped=data.loadout.filter(l=>l.actor_id===hero)
- useEffect(()=>{setSelected('');setRecipeId('');setDialog(null);setFeedback('');retry.current=null},[hero])
+ useEffect(()=>{setSelected('');setRecipeId('');setDialog(null);setManage(false);setFeedback('');retry.current=null},[hero])
  useEffect(()=>{if(shop)setTab('Bolsa')},[shop])
  function open(kind:DialogKind){setFeedback('');setDialog(kind)}
  async function submit(path:string,body:Record<string,unknown>,message:string){
@@ -44,7 +40,7 @@ export default function InventoryPanel({data,hero,actors,fight,disabled,shop,art
   setFeedback('')
   try{
    const res=await onAction(path,{...body,request_id:retry.current.rid,confirmed:true},message)
-   if(res){retry.current=null;setFeedback(message);return res}
+   if(res){retry.current=null;setFeedback('');return res}
    setFeedback('Operação não confirmada. Confira o aviso da mesa; se necessário, tente novamente sem alterar os dados.')
   }catch(error){setFeedback(error instanceof Error?error.message:'Operação não confirmada.')}
  }
@@ -53,13 +49,14 @@ export default function InventoryPanel({data,hero,actors,fight,disabled,shop,art
  return <div className="inventory-organizer">
   <div className="inventory-toolbar">
    <div className="inventory-tabs" role="group" aria-label="Seções do inventário">{(['Bolsa','Equipamentos','Receitas'] as const).map(t=><button key={t} className={tab===t?'selected':''} disabled={shop&&t!=='Bolsa'} onClick={()=>{setTab(t);setFeedback('')}} aria-pressed={tab===t}>{t}</button>)}</div>
-   <span className="coin-count">◉ {coins} moedas</span>
+   <span className="coin-count" title="Moedas disponíveis"><i aria-hidden="true"/> {coins} moedas</span>
    {cap!==null&&cap!==undefined&&<span className="inventory-count" title="Espaços ocupados">{used}/{cap} espaços</span>}
-   {!shop&&!active&&<details className="inventory-manage"><summary>Gerenciar ▾</summary><div>{(['acquire','register','recipe','equipment','capacity'] as const).map(k=><button type="button" key={k} disabled={disabled} onClick={e=>{e.currentTarget.closest('details')?.removeAttribute('open');if(k==='register')setSelected('');open(k)}}>{actionLabel[k]}</button>)}{data.rehearsal_available&&<button disabled={disabled} onClick={async e=>{e.currentTarget.closest('details')?.removeAttribute('open');if(window.confirm('Preparar materiais e duas receitas fictícias exclusivamente neste mundo de ensaio?'))await submit('inventory/rehearsal-kit',{},'Oficina de ensaio preparada.')}}>Preparar oficina de ensaio</button>}</div></details>}
+   {!shop&&!active&&<button className="hud-secondary inventory-manage-button" onClick={()=>setManage(true)} disabled={disabled}>Gerenciar</button>}
+   {manage&&<HudDialog title="Gerenciar inventário" subtitle={owner?.name} onClose={()=>setManage(false)} disabled={disabled}><div className="manage-grid">{(['acquire','register','recipe','equipment','capacity'] as const).map(k=><button type="button" key={k} disabled={disabled} onClick={()=>{setManage(false);if(k==='register')setSelected('');open(k)}}>{actionLabel[k]} <span aria-hidden="true">›</span></button>)}{data.rehearsal_available&&<button disabled={disabled} onClick={async()=>{if(window.confirm('Preparar materiais e duas receitas fictícias exclusivamente neste mundo de ensaio?')){setManage(false);await submit('inventory/rehearsal-kit',{},'Oficina de ensaio preparada.')}}}>Preparar oficina de ensaio <span aria-hidden="true">›</span></button>}</div></HudDialog>}
   </div>
   {tab==='Bolsa'&&<><div className="inventory-filter"><input className={field} aria-label="Buscar item" placeholder="Buscar item…" value={search} onChange={e=>setSearch(e.target.value)}/><select className={field} aria-label="Categoria do item" value={category} onChange={e=>setCategory(e.target.value)}><option value="all">Todas as categorias</option>{Object.entries(categories).filter(([k])=>k===category||data.items.some(i=>i.category===k&&i.id!=='coin'&&quantityOf(i.id)>0)).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></div>
    <div className={'inventory-content '+(shop?'compact':'')}>
-    <div className="inventory-slots categorized">{bag.map(i=><button type="button" key={i.id} className={'item-slot '+(item?.id===i.id?'selected':'')} onClick={()=>setSelected(i.id)} aria-pressed={item?.id===i.id}><Icon item={i} art={art}/><strong>{i.name}</strong><small>× {quantityOf(i.id)}{equipped.some(e=>e.item_id===i.id)?' · Equipado':''}</small></button>)}{!bag.length&&<p className="inventory-empty">{owned.some(i=>i.item_id!=='coin')?'Nenhum item neste filtro.':'Bolsa vazia.'}</p>}</div>
+    <div className="inventory-slots categorized">{bag.map(i=><button type="button" key={i.id} className={'item-slot '+(item?.id===i.id?'selected':'')} onClick={()=>setSelected(i.id)} aria-label={i.name+' × '+quantityOf(i.id)+(equipped.some(e=>e.item_id===i.id)?' · Equipado':'')} aria-pressed={item?.id===i.id}><Icon item={i} art={art}/><div className="item-slot-copy"><strong>{i.name}</strong><small>{categories[i.category]}{equipped.some(e=>e.item_id===i.id)?' · Equipado':''}</small></div><span className="item-quantity">× {quantityOf(i.id)}</span></button>)}{!bag.length&&<p className="inventory-empty">{owned.some(i=>i.item_id!=='coin')?'Nenhum item neste filtro.':'Bolsa vazia.'}</p>}</div>
     {item&&<aside className="inventory-detail"><div className="inventory-detail-head"><Icon item={item} art={art}/><div><strong>{item.name}</strong><small>{categories[item.category]} · ×{quantityOf(item.id)}</small></div></div>{(item.description||item.equipment?.properties)&&<p>{item.description||item.equipment?.properties}</p>}{item.effect&&<p className="inventory-effect">{item.effect.kind==='heal'?'Recupera até '+item.effect.hp+' PV':item.effect.name+' · '+(item.effect.duration==='turns'?item.effect.turns+' turno(s) próprio(s)':'até fim do combate')}</p>}
       <div className="inventory-actions">{item.effect&&<button className="hud-main" disabled={disabled||(active&&current!==hero)||(!active&&item.effect.kind==='condition')} onClick={()=>open('use')}>Usar</button>}
        {item.equipment&&!active&&<button className="hud-secondary" disabled={disabled} onClick={()=>void submit('equipment/slot',{actor_id:hero,slot:item.equipment!.slot,item_id:equipped.some(e=>e.item_id===item.id)?null:item.id},equipped.some(e=>e.item_id===item.id)?'Equipamento removido.':'Equipamento equipado.')}>{equipped.some(e=>e.item_id===item.id)?'Desequipar':'Equipar'}</button>}
@@ -67,16 +64,16 @@ export default function InventoryPanel({data,hero,actors,fight,disabled,shop,art
        {!active&&item.classified&&item.category!=='quest'&&!item.equipment&&<button className="hud-secondary" disabled={disabled} onClick={()=>open('discard')}>Descartar</button>}
        {!active&&!item.classified&&!item.equipment&&<button className="hud-secondary" disabled={disabled} onClick={()=>open('register')}>Classificar</button>}
       </div>
-    </aside>}
+    </aside>}{!item&&bag.length>0&&<div className="inventory-inspect-empty"><span aria-hidden="true">◇</span><p>Selecione um item para consultar detalhes e ações.</p></div>}
    </div>
   </>}
   {tab==='Equipamentos'&&<section className="loadout-grid">{Object.entries(slots).map(([slot,label])=>{const e=equipped.find(e=>e.slot===slot),i=e&&itemById(e.item_id);return <div key={slot} className="loadout-slot"><small>{label}</small>{i?<><Icon item={i} art={art}/><strong>{i.name}</strong><button disabled={disabled||active} className="hud-secondary" onClick={()=>void submit('equipment/slot',{actor_id:hero,slot,item_id:null},'Equipamento removido.')}>Desequipar</button></>:<span className="text-mist text-xs">Vazio</span>}</div>})}
     <div className="equipment-owned"><strong>Equipamentos disponíveis</strong>{data.items.filter(i=>i.equipment&&quantityOf(i.id)>0&&!equipped.some(e=>e.item_id===i.id)).map(i=><button className="hud-secondary" key={i.id} disabled={disabled||active} onClick={()=>void submit('equipment/slot',{actor_id:hero,slot:i.equipment!.slot,item_id:i.id},'Equipamento equipado.')}>Equipar {i.name}</button>)}</div></section>}
   {tab==='Receitas'&&<section className="recipe-list">{recipes.length?recipes.map(r=>{const out=itemById(r.output_id),can=r.materials.every(m=>quantityOf(m.item_id)>=m.quantity);return <button key={r.id} className="recipe-card" disabled={disabled||active} onClick={()=>{setRecipeId(r.id);open('craft')}}>{out&&<Icon item={out} art={art}/>}<span><strong>{r.name}</strong><small>{r.materials.map(m=>itemById(m.item_id)?.name+' '+quantityOf(m.item_id)+'/'+m.quantity).join(' · ')}</small></span><span className={'recipe-status '+(can?'ready':'')}>{can?'Preparar ›':'Faltam materiais'}</span></button>}):<p className="inventory-empty">Nenhuma receita conhecida. Cadastre uma receita ou prepare a oficina de ensaio pelo menu Gerenciar.</p>}</section>}
   {feedback&&!dialog&&<p role="status" className="inventory-feedback">{feedback}</p>}
-  {dialog&&<Dialog title={actionLabel[dialog]} onClose={()=>setDialog(null)} disabled={disabled}>
+  {dialog&&<HudDialog title={actionLabel[dialog]} onClose={()=>setDialog(null)} disabled={disabled}>
    <InventoryForm key={dialog+(dialog==='craft'?selectedRecipe?.id:dialog==='register'?item?.id??'':'')} kind={dialog} data={data} hero={hero} actors={actors} fight={fight} item={item} recipe={selectedRecipe} disabled={disabled} art={art} feedback={feedback} submit={submit} onDone={(id)=>{if(id){setSearch('');setCategory('all');setSelected(id);setTab('Bolsa')}setDialog(null)}}/>
-  </Dialog>}
+  </HudDialog>}
  </div>
 }
 
