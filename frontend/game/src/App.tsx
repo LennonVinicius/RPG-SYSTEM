@@ -10,6 +10,7 @@ import {workbenchRequest} from './workbench'
 import type { Campaign, Game, Hero, PublicPresentation, Resource, Session } from './game'
 
 const icons: Record<string, ReactNode> = {
+  menu: <path d="M4 6h16M4 12h16M4 18h16"/>,
   sword: <><path d="m5 19 4-4m-3-3 6 6m-4-4L18 4l3-1-1 4-10 9M3 21l3-3"/></>,
   book: <><path d="M12 6C9 3 5 4 3 5v14c3-1 6-1 9 1 3-2 6-2 9-1V5c-2-1-6-2-9 1v14M6 8l3 1m6 0 3-1"/></>,
   map: <><path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3zM9 3v15m6-12v15"/></>,
@@ -443,7 +444,10 @@ function Master({ s, c, game, change, saveStatus }: { s: Session; c: Campaign; g
   const [mode, setMode] = useState('Cena')
   const [notice, setNotice] = useState('')
   const [end, setEnd] = useState(false)
-  const [heroBar,setHeroBar]=useState<HTMLDivElement|null>(null)
+  const [heroBar,setHeroBar]=useState<HTMLDivElement|null>(null),[actionBar,setActionBar]=useState<HTMLDivElement|null>(null)
+  const [scenesCollapsed,setScenesCollapsed]=useState(false),[interactionOpen,setInteractionOpen]=useState(false)
+  const sessionMenu=useRef<HTMLDetailsElement>(null),outputsMenu=useRef<HTMLDetailsElement>(null)
+  const closeSessionMenu=()=>{if(sessionMenu.current)sessionMenu.current.open=false}
   const [search,setSearch]=useState(''),[activeScene,setActiveScene]=useState(''),[activating,setActivating]=useState(false)
   const go = useContext(navContext)
   const scenes = c.resources.filter(r => r.category === 'Cenas e mapas')
@@ -459,21 +463,51 @@ function Master({ s, c, game, change, saveStatus }: { s: Session; c: Campaign; g
   function publish(map:boolean,clear=false){try{if(!scene&&!clear)return;const out=outputs();out[map?'map':'tv']=clear?null:snapshot(map);localStorage.setItem(bundleKey,JSON.stringify(out));setNotice(clear?'Saída limpa.':map?'Mapa publicado.':'Cena publicada.')}catch{setNotice('Falha ao publicar a saída.')}} 
   function patchTV(patch:Partial<PublicPresentation>,publishIfEmpty=false){try{const out=outputs();if(!out.tv){if(!publishIfEmpty||!scene)return;out.tv=snapshot(false)}out.tv={...out.tv,...patch};localStorage.setItem(bundleKey,JSON.stringify(out))}catch{setNotice('Falha ao atualizar a TV.')}}
   async function activate(){if(!scene||activating)return;setActivating(true);try{localStorage.setItem(bundleKey,JSON.stringify({tv:snapshot(false),map:snapshot(true)}));setActiveScene(scene.id);setNotice('Cena e mapa publicados.');void audio.transition(scene);const color=scene.environment?.ledColor??(c.id==='vale-estelar'?({taverna:'#bc7837',floresta:'#308c6c',ruinas:'#5968bc'} as Record<string,string>)[scene.id]:undefined);if(!color)return;await workbenchRequest('/lighting',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({color,brightness:scene.environment?.brightness??70})})}catch(e){setNotice('Falha de iluminação/publicação: '+(e instanceof Error?e.message:'falha'));}finally{setActivating(false)}}
-  return <main className="mx-auto grid min-h-dvh max-w-[1700px] content-start gap-3 p-4 lg:h-dvh lg:grid-rows-[auto_minmax(0,1fr)_auto] lg:content-stretch">
-    <header className="flex flex-wrap items-center justify-between gap-2 border-b border-gold/30 pb-3"><div className="min-w-0"><h1 className="font-display text-3xl leading-tight font-bold break-words">{scene?.name ?? 'Sem cena selecionada'}</h1></div><div className="flex flex-wrap items-center gap-2"><p role="status" className="text-sm text-mist">{saveStatus==='Salvo neste computador'?'Salvo: '+formatDate(s.savedAt):saveStatus}</p><button className={btn} onClick={()=>{update({});setNotice('Sessão atualizada.')}}>Salvar agora</button><button className={btn} onClick={() => { update({}); go(`/campaigns/${c.id}/history`) }}>Pausar sessão</button><button className={btn} onClick={()=>setEnd(true)}>Encerrar sessão</button></div></header>
-    <div className="grid min-h-0 gap-3 lg:grid-cols-[200px_minmax(0,1fr)_310px]">
-      <aside className={`${panel} !p-3 lg:overflow-auto`}><h2 className="mb-3 font-display text-2xl font-bold">Cenas e mapas</h2><input className={input+" mb-3"} aria-label="Pesquisar cenas e mapas" placeholder="Nome ou código…" value={search} onChange={e=>setSearch(e.target.value)}/><div className="grid gap-2">{scenes.filter(item=>(item.name+" "+(item.code??"")).toLocaleLowerCase().includes(search.toLocaleLowerCase())).map(item => <button className={`${btn} !justify-start text-left ${item.id === s.scene ? '!bg-[#463522] !text-gold' : ''}`} key={item.id} aria-pressed={item.id === s.scene} onClick={() => { update({ scene: item.id }); setNotice('') }}><span><span className="block text-xs text-gold">{item.code}</span>{item.name}</span></button>)}</div>{!scenes.length && <Link className={btn} to={`/campaigns/${c.id}/configure`}>Adicionar cena</Link>}</aside>
-      <section className="relative isolate flex min-h-80 flex-col overflow-hidden rounded-sm border border-gold/35 bg-ink lg:min-h-0">
-        {mode === 'Mapa' && scene ? <div className="absolute inset-0 -z-10">{sceneMap(scene) ? <img src={sceneMap(scene)} className="size-full object-contain" alt="Mapa da cena" /> : <MapArt scene={scene.id} />}</div> : <Art src={sceneBackground(scene) ?? c.cover} className="absolute inset-0 -z-10 size-full object-cover object-center" />}
+  return <main className="mx-auto grid min-h-dvh max-w-[1700px] content-start gap-3 p-4 md:h-dvh md:grid-rows-[auto_minmax(0,1fr)_auto] md:content-stretch">
+    <header className="relative z-20 flex flex-wrap items-center justify-between gap-2 border-b border-gold/30 pb-3">
+      <div className="flex min-w-0 flex-1 items-center gap-3">
+        <details ref={sessionMenu} className="relative shrink-0" onKeyDown={e=>{if(e.key==='Escape'){closeSessionMenu();sessionMenu.current?.querySelector('summary')?.focus()}}}>
+          <summary aria-label="Menu da sessão" className={btn+' cursor-pointer list-none !px-3 [&::-webkit-details-marker]:hidden'}><Icon name="menu" size={24}/></summary>
+          <div className="absolute left-0 top-full mt-2 grid w-56 gap-2 rounded border border-gold/35 bg-night p-3 shadow-xl">
+            <p role="status" className="text-xs text-mist">{saveStatus==='Salvo neste computador'?'Salvo: '+formatDate(s.savedAt):saveStatus}</p>
+            <button className={btn+' !justify-start'} onClick={()=>{closeSessionMenu();update({});setNotice('Sessão atualizada.')}}>Salvar agora</button>
+            <button className={btn+' !justify-start'} onClick={()=>{closeSessionMenu();update({});go(`/campaigns/${c.id}/history`)}}>Pausar sessão</button>
+            <button className={btn+' !justify-start !border-red-400/50'} onClick={()=>{closeSessionMenu();setEnd(true)}}>Encerrar sessão</button>
+          </div>
+        </details>
+        <h1 className="font-display text-2xl leading-tight font-bold break-words xl:text-3xl">{scene?.name ?? 'Sem cena selecionada'}</h1>
+      </div>
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        <button className={btn} disabled={!scene} onClick={()=>publish(false)}>Publicar cena</button>
+        <button className={btn} disabled={!scene} onClick={()=>publish(true)}>Publicar mapa</button>
+        <details ref={outputsMenu} className="relative" onKeyDown={e=>{if(e.key==='Escape'&&outputsMenu.current){outputsMenu.current.open=false;outputsMenu.current.querySelector('summary')?.focus()}}}>
+          <summary className={btn+' cursor-pointer list-none [&::-webkit-details-marker]:hidden'}>Telas e áudio <span aria-hidden="true">▾</span></summary>
+          <div className="absolute right-0 top-full mt-2 grid w-52 gap-2 rounded border border-gold/35 bg-night p-3 shadow-xl">
+            <a href={appPath(`${dest}/presentation`)} target="_blank" rel="noopener" className={btn}>Abrir TV</a><a href={appPath(`${dest}/map`)} target="_blank" rel="noopener" className={btn}>Abrir mapa</a>
+            <button className={btn} onClick={()=>publish(false,true)}>Limpar TV</button><button className={btn} onClick={()=>publish(true,true)}>Limpar mapa</button>
+            <button className={btn} disabled={!scene} onClick={()=>audio.enabled?audio.stop():void audio.transition(scene!)}>{audio.enabled?'Parar áudio':'Ativar áudio'}</button>
+          </div>
+        </details>
+        <button className={primary+' !min-h-11'} disabled={!scene||activating} onClick={()=>void activate()}><Icon name="star"/>{activating?'Iniciando…':activeScene===scene?.id?'Reativar tudo':'Iniciar tudo'}</button>
+      </div>
+    </header>
+    <div className={`grid min-h-0 gap-3 ${scenesCollapsed?'md:grid-cols-[48px_minmax(0,1fr)_250px]':'md:grid-cols-[188px_minmax(0,1fr)_250px]'}`}>
+      <aside className={`${panel} !p-2 md:overflow-auto`} aria-label="Cenas e mapas">
+        <div className="flex items-center justify-between gap-1">{!scenesCollapsed&&<h2 className="font-display text-xl font-bold">Cenas e mapas</h2>}<button type="button" className={btn+' !min-h-9 !px-2'} title={scenesCollapsed?'Expandir cenas':'Recolher cenas'} aria-label={scenesCollapsed?'Expandir cenas':'Recolher cenas'} aria-expanded={!scenesCollapsed} onClick={()=>setScenesCollapsed(x=>!x)}><Icon name={scenesCollapsed?'arrow':'back'} size={18}/></button></div>
+        {!scenesCollapsed&&<><input className={input+" my-3"} aria-label="Pesquisar cenas e mapas" placeholder="Nome ou código…" value={search} onChange={e=>setSearch(e.target.value)}/><div className="grid gap-2">{scenes.filter(item=>(item.name+" "+(item.code??"")).toLocaleLowerCase().includes(search.toLocaleLowerCase())).map(item => <button className={`${btn} !justify-start text-left ${item.id === s.scene ? '!bg-[#463522] !text-gold' : ''}`} key={item.id} aria-pressed={item.id === s.scene} onClick={() => { update({ scene: item.id }); setNotice('') }}><span><span className="block text-xs text-gold">{item.code}</span>{item.name}</span></button>)}</div>{!scenes.length && <Link className={btn} to={`/campaigns/${c.id}/configure`}>Adicionar cena</Link>}</>}
+      </aside>
+      <div className={`grid min-h-0 min-w-0 gap-2 ${interactionOpen?'md:grid-rows-[minmax(160px,1fr)_minmax(175px,1fr)]':'md:grid-rows-[minmax(0,1fr)]'}`}>
+      <section className="relative isolate flex min-h-48 flex-col overflow-hidden rounded-sm border border-gold/35 bg-ink md:min-h-0">
+        {mode === 'Mapa' && scene ? <div className="absolute inset-0 -z-10">{sceneMap(scene) ? <img src={sceneMap(scene)} className="size-full object-contain" alt="Mapa da cena" /> : <MapArt scene={scene.id} />}</div> : <Art src={sceneBackground(scene) ?? c.cover} className={`absolute inset-0 -z-10 size-full object-center ${interactionOpen?'object-contain':'object-cover'}`} />}
         <div className="flex flex-wrap items-center gap-2 bg-night/90 p-2"><p className="mr-auto px-2 text-sm text-gold">Prévia privada</p>{['Cena', 'Mapa'].map(m => <button className={`${btn} ${m === mode ? '!bg-[#463522] !text-gold' : ''}`} key={m} aria-pressed={mode === m} onClick={() => setMode(m)}>{m}</button>)}</div>
         {mode==='Cena'&&sceneNpcs.length>0&&<div className="flex flex-1 items-end justify-end gap-2 p-4">{sceneNpcs.map(n=><div key={n.id} className="relative h-40 max-w-[30%]"><Art src={n.art} alt={n.name} className="h-full w-full rounded border border-gold/60 bg-night object-contain"/><p className="absolute bottom-0 inset-x-0 bg-night/80 p-1 text-center text-sm">{n.name}</p></div>)}</div>}
-        {scene && <p className="mt-auto bg-night/90 p-3 text-parchment">{scene.description}</p>}
+        {scene && !interactionOpen && <p className="mt-auto bg-night/90 p-3 text-parchment">{scene.description}</p>}
       </section>
-      <aside className={`${panel} !p-3 lg:overflow-auto`}><SessionControls key={s.id} s={s} c={c} heroBar={heroBar} onShop={(shop:PublicShop|undefined)=>patchTV({shop,battle:undefined},!!shop)} onBattle={(active,turn,round)=>patchTV({shop:undefined,battle:active?{turn:turn??'',round:round??1}:undefined})} onDialogue={(name,line)=>patchTV({shop:undefined,description:name+': '+line})}/></aside>
+        <div className={interactionOpen?`${panel} !p-3 min-h-0 overflow-auto`:'hidden'} aria-label="Painel de ações"><SessionControls key={s.id} s={s} c={c} heroBar={heroBar} actionBar={actionBar} onPanelChange={setInteractionOpen} onFocusMode={setScenesCollapsed} onShop={(shop:PublicShop|undefined)=>patchTV({shop,battle:undefined},!!shop)} onBattle={(active,turn,round)=>patchTV({shop:undefined,battle:active?{turn:turn??'',round:round??1}:undefined})} onDialogue={(name,line)=>patchTV({shop:undefined,description:name+': '+line})}/></div>
+      </div>
+      <aside className={`${panel} !p-3 md:overflow-auto`} aria-label="Grupo"><h2 className="mb-3 font-display text-xl font-bold">Heróis</h2><div ref={setHeroBar}/></aside>
     </div>
-    <footer className="grid gap-2 border-t border-gold/30 pt-3"><div className="flex flex-wrap items-center gap-2"><button className={primary+' !min-h-12 !px-7'} disabled={!scene||activating} onClick={()=>void activate()}><Icon name="star"/>{activating?'Iniciando…':activeScene===scene?.id?'Reativar tudo':'Iniciar tudo'}</button><div ref={setHeroBar} className="order-3 min-w-0 basis-full lg:order-none lg:flex-1 lg:basis-auto"/><div className="ml-auto flex shrink-0 gap-2"><a href={appPath(`${dest}/presentation`)} target="_blank" rel="noopener" className={btn}>Abrir TV</a><a href={appPath(`${dest}/map`)} target="_blank" rel="noopener" className={btn}>Abrir mapa</a></div></div>
-    <details className="text-sm"><summary className="cursor-pointer text-gold">Publicações e controles individuais</summary><div className="mt-2 flex flex-wrap items-center gap-2"><button className={btn} disabled={!scene} onClick={()=>publish(false)}>Publicar cena na TV</button><button className={btn} disabled={!scene} onClick={()=>publish(true)}>Publicar mapa</button><button className={btn} onClick={()=>publish(false,true)}>Limpar TV</button><button className={btn} onClick={()=>publish(true,true)}>Limpar mapa</button><button className={btn} disabled={!scene} onClick={()=>audio.enabled?audio.stop():void audio.transition(scene!)}>{audio.enabled?'Parar áudio':'Ativar áudio'}</button></div></details>
-    {notice&&<div role="status" className="flex items-center justify-between gap-2 text-sm text-gold"><span>{notice}</span><button className="rounded px-2 text-mist hover:text-parchment" aria-label="Dispensar aviso" onClick={()=>setNotice('')}>×</button></div>}</footer>
+    <footer className="grid gap-2 border-t border-gold/30 pt-2"><div ref={setActionBar}/>{notice&&<div role="status" className="flex items-center justify-between gap-2 text-sm text-gold"><span>{notice}</span><button className="rounded px-2 text-mist hover:text-parchment" aria-label="Dispensar aviso" onClick={()=>setNotice('')}>×</button></div>}</footer>
     {end && <Modal title="Encerrar a sessão?" close={() => setEnd(false)}><p className="mb-4 text-mist">O capítulo será preservado no histórico.</p><button className={primary} onClick={() => { update({ ended: true }); go(`/campaigns/${c.id}/history`) }}>Encerrar e salvar</button></Modal>}
   </main>
 }
