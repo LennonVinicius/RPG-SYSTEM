@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 
-type Props = { label:string; value?:string; onChange:(value?:string)=>void; aspect?:number; originalRatio?:boolean; maxWidth?:number }
+type Props = { label:string; value?:string; onChange:(value?:string)=>void; aspect?:number; originalRatio?:boolean; maxWidth?:number; preserveAlpha?:boolean }
 const control='min-h-10 rounded border border-gold/40 bg-night px-3 py-2 text-sm text-parchment hover:border-gold'
 const accepted=['image/jpeg','image/png','image/webp']
 /** The same crop is used for every image. Crop preview and exported pixels share
@@ -10,7 +10,7 @@ export function cropGeometry(iw:number,ih:number,aspect:number,zoom:number,x:num
   const width=baseWidth/zoom,height=baseHeight/zoom
   return {sx:(iw-width)*(x+1)/2,sy:(ih-height)*(y+1)/2,width,height}
 }
-export default function ImageCrop({label,value,onChange,aspect:requestedAspect=1,originalRatio=false,maxWidth=960}:Props) {
+export default function ImageCrop({label,value,onChange,aspect:requestedAspect=1,originalRatio=false,maxWidth=960,preserveAlpha=false}:Props) {
   const [source,setSource]=useState<string>()
   const [image,setImage]=useState<HTMLImageElement>()
   const aspect=originalRatio&&image?image.naturalWidth/image.naturalHeight:requestedAspect
@@ -25,19 +25,19 @@ export default function ImageCrop({label,value,onChange,aspect:requestedAspect=1
     if(!ctx)return
     const g=cropGeometry(image.naturalWidth,image.naturalHeight,aspect,zoom,x,y)
     c.width=Math.max(1,Math.round(Math.min(560,maxWidth,560*aspect)));c.height=Math.max(1,Math.round(c.width/aspect))
-    ctx.fillStyle='#111d2c';ctx.fillRect(0,0,c.width,c.height)
+    if(!preserveAlpha){ctx.fillStyle='#111d2c';ctx.fillRect(0,0,c.width,c.height)}
     ctx.drawImage(image,g.sx,g.sy,g.width,g.height,0,0,c.width,c.height)
-  },[image,aspect,zoom,x,y,maxWidth])
+  },[image,aspect,zoom,x,y,maxWidth,preserveAlpha])
   function close(){dialog.current?.close();setSource(undefined);setImage(undefined);setZoom(1);setX(0);setY(0)}
   function save(){
     if(!image)return
     const g=cropGeometry(image.naturalWidth,image.naturalHeight,aspect,zoom,x,y)
     const out=document.createElement('canvas');out.width=Math.max(1,Math.round(Math.min(maxWidth,maxWidth*aspect,g.width)));out.height=Math.max(1,Math.round(out.width/aspect))
     const ctx=out.getContext('2d');if(!ctx)return
-    ctx.fillStyle='#111d2c';ctx.fillRect(0,0,out.width,out.height);ctx.drawImage(image,g.sx,g.sy,g.width,g.height,0,0,out.width,out.height)
+    if(!preserveAlpha){ctx.fillStyle='#111d2c';ctx.fillRect(0,0,out.width,out.height)}ctx.drawImage(image,g.sx,g.sy,g.width,g.height,0,0,out.width,out.height)
     let result=out.toDataURL('image/webp',.86)
-    if(!result.startsWith('data:image/webp'))result=out.toDataURL('image/jpeg',.86)
-    if(result.length>750_000)result=out.toDataURL('image/jpeg',.68)
+    if(!result.startsWith('data:image/webp'))result=out.toDataURL(preserveAlpha?'image/png':'image/jpeg',.86)
+    if(result.length>750_000)result=out.toDataURL(preserveAlpha?(result.startsWith('data:image/webp')?'image/webp':'image/png'):'image/jpeg',.68)
     if(result.length>900_000){setError('O recorte excede o limite. Reduza a imagem.');return}
     onChange(result);setError('');close()
   }

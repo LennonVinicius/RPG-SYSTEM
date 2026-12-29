@@ -9,14 +9,14 @@ import {clearFog,type FogBrush} from './MapFog'
 import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { art, sceneArt, download, formatDate, genres, libraryGenres, newCampaign, newHero, parseCampaign, parseGame, presentationKey, uid, upsertResource, attributes } from './game'
-import TacticalMap,{useTableLayout,useTableHeroes,publishHeroes,readHeroes,type TableHero} from './TacticalMap'
+import TacticalMap,{useTableLayout} from './TacticalMap'
+import {characterLibrary,resolveCast,SceneCast,CastPanel,ScriptPanel} from './DirectorPanel'
 import ImageCrop from './ImageCrop'
 import CatalogEditor from './CatalogEditor'
 import { useWorkbench } from './workbench'
 import { useSceneAudio } from './sceneAudio'
-import SessionControls, {type PublicShop} from './SessionControls'
 import {workbenchRequest} from './workbench'
-import type { Campaign, Game, Hero, PublicPresentation, Resource, Session } from './game'
+import type { Campaign, CastCue, Game, Hero, PublicPresentation, Resource, Session } from './game'
 
 const icons: Record<string, ReactNode> = {
   menu: <path d="M4 6h16M4 12h16M4 18h16"/>,
@@ -209,7 +209,7 @@ function HeroForm({ hero, onSave }: { hero: Hero; onSave: (h: Hero) => void }) {
     <Field label="Nome"><input required className={input} value={value.name} onChange={e => set({ ...value, name: e.target.value })} /></Field>
     <Field label="Título ou papel na aventura"><input className={input} value={value.role} onChange={e => set({ ...value, role: e.target.value })} /></Field>
     <Field label="História"><textarea className={input} rows={3} value={value.story} onChange={e => set({ ...value, story: e.target.value })} /></Field>
-    <ImageCrop label="Retrato do herói" value={value.art} aspect={3/4} maxWidth={1000} onChange={art=>set(old=>({...old,art}))}/>
+    <ImageCrop label="Retrato do herói" preserveAlpha value={value.art} aspect={3/4} maxWidth={1000} onChange={art=>set(old=>({...old,art}))}/>
     <button className={`${primary} justify-self-end`}>Salvar herói</button>
   </form>
 }
@@ -431,7 +431,7 @@ function PublicScreen({ id, map }: { id: string; map?: boolean }) {
   function read(){try{const raw=localStorage.getItem(bundle);if(raw)return (JSON.parse(raw)[map?'map':'tv']??null) as PublicPresentation|null}catch{}return getPublic(key)}
   const {data,receive,phase,kind}=useOutputTransition(read())
   const [error, setError] = useState('')
-  const [localLayout]=useTableLayout(id,data?.sceneId??'',data?.mapScope);const layout={...localLayout,pins:localLayout.pins??data?.mapPins,routes:localLayout.routes??data?.mapRoutes};const heroes=useTableHeroes(id)
+  const [localLayout]=useTableLayout(id,data?.sceneId??'',data?.mapScope);const layout={...localLayout,heroes:false,pins:localLayout.pins??data?.mapPins,routes:localLayout.routes??data?.mapRoutes}
   const profile=visualProfile((map?layout.mapVisual:layout.tvVisual)??data?.visual??{title:true})
   useEffect(() => {
     const sync = (e: StorageEvent) => { if (e.key === key || e.key === bundle || e.key === null) receive(read()) }
@@ -439,12 +439,11 @@ function PublicScreen({ id, map }: { id: string; map?: boolean }) {
     return () => window.removeEventListener('storage', sync)
   }, [key,bundle])
   return <main className="relative isolate grid min-h-dvh place-items-center overflow-hidden bg-[#080e13]">
-    {data ? map ? <div className="absolute inset-0"><TacticalMap src={data.map} video={data.video} profile={profile} fallback={['taverna','floresta','ruinas'].includes(data.sceneId??'')?<MapArt scene={data.sceneId}/>:<div className="grid h-full place-items-center text-mist">Nenhum mapa configurado</div>} layout={layout} heroes={heroes}/></div> : <>
+    {data ? map ? <div className="absolute inset-0"><TacticalMap src={data.map} video={data.video} profile={profile} fallback={['taverna','floresta','ruinas'].includes(data.sceneId??'')?<MapArt scene={data.sceneId}/>:<div className="grid h-full place-items-center text-mist">Nenhum mapa configurado</div>} layout={layout} heroes={[]} stageOnly/></div> : <>
       <div className="absolute inset-0 -z-20"><StageMedia image={data.cover} video={data.video} profile={profile}/></div>
       {(profile.title||data.description)&&<div className="absolute inset-0 -z-10 bg-linear-to-t from-black/95 via-transparent to-transparent" />}
-      {!data.shop&&!!data.npcs?.length&&<div className="absolute inset-x-0 bottom-[22%] top-[7%] flex items-end justify-end gap-3 px-[5vw]">{data.npcs.map((npc,i)=><div key={i} className="relative h-full max-w-[24%] flex-1"><Art src={npc.art} alt={npc.name} className="h-full w-full rounded border border-gold/55 bg-night object-contain"/><p className="absolute inset-x-0 bottom-0 bg-night/90 p-2 text-center font-display text-lg text-parchment">{npc.name}</p></div>)}</div>}
-
-      {data.shop&&<div className="absolute right-[6vw] top-[12%] w-[42%] rounded border border-gold bg-night/95 p-8"><h2 className="font-display text-4xl text-gold">{data.shop.name}</h2><div className="mt-5 grid gap-3">{data.shop.items.map((item,i)=><p className="border-b border-gold/30 pb-3 text-2xl" key={i}>{item}</p>)}</div></div>}{data.battle&&<div className="absolute top-6 left-6 rounded border border-red-400 bg-night/95 p-4 text-2xl">Combate · Rodada {data.battle.round} · {data.battle.turn}</div>}{(profile.title||data.description)&&<div className="mt-auto w-full p-[6vw]">{profile.title&&<h1 className="mt-2 font-display text-[clamp(2.5rem,6vw,7rem)] leading-none font-bold break-words">{data.title}</h1>}{data.description && <p className="mt-3 max-w-2xl text-lg text-parchment">{data.description}</p>}</div>}
+      <SceneCast characters={data.npcs??[]}/>
+      {(profile.title||data.description)&&<div className="mt-auto w-full p-[6vw]">{profile.title&&<h1 className="mt-2 font-display text-[clamp(2.5rem,6vw,7rem)] leading-none font-bold break-words">{data.title}</h1>}{data.description && <p className="mt-3 max-w-2xl text-lg text-parchment">{data.description}</p>}</div>}
     </> : <div className="grid place-items-center gap-3 text-center"><span className="text-gold"><Crest size={70} /></span><h1 className="font-display text-4xl font-bold">A aventura vai começar</h1><p className="text-mist">Aguardando {map ? 'o mapa' : 'a apresentação'} do mestre.</p></div>}
     <button className={`${btn} absolute top-3 right-3 opacity-0 hover:opacity-100 focus-visible:opacity-100`} onClick={() => { const task = document.fullscreenElement ? document.exitFullscreen?.() : document.documentElement.requestFullscreen?.(); if (task) void task.catch(() => setError('Tela cheia não disponível.')); else setError('Tela cheia não disponível.') }}>Alternar tela cheia</button>
     <TransitionCurtain phase={phase} kind={kind}/>
@@ -458,12 +457,11 @@ function Master({ s, c, game, change, saveStatus }: { s: Session; c: Campaign; g
   const [stageMenu,setStageMenu]=useState<'atmosphere'|'map'|undefined>(),[brush,setBrush]=useState<FogBrush>(),[brushSize,setBrushSize]=useState(7),[playerView,setPlayerView]=useState(false)
   useEffect(()=>{setBrush(undefined);setPinDestination('');setPreviousFog(undefined);setPlayerView(false);setStageMenu(undefined);setEditingMap(false);setCamera(fitCamera)},[s.scene,s.mapScene,mode])
   useEffect(()=>setTransitionOverride(undefined),[s.scene,s.mapScene])
-  const [editingMap,setEditingMap]=useState(false),[tableHeroes,setTableHeroes]=useState<TableHero[]>(()=>readHeroes(s.id))
-  useEffect(()=>{try{publishHeroes(s.id,tableHeroes)}catch{setNotice('Não foi possível sincronizar as fichas do projetor. Verifique o espaço local.')}},[s.id,tableHeroes])
+  const [editingMap,setEditingMap]=useState(false)
+  const [directorPanel,setDirectorPanel]=useState<"cast"|"script">()
   const [notice, setNotice] = useState('')
   const [end, setEnd] = useState(false)
-  const [heroBar,setHeroBar]=useState<HTMLDivElement|null>(null),[actionBar,setActionBar]=useState<HTMLDivElement|null>(null)
-  const [scenesCollapsed,setScenesCollapsed]=useState(false),[interactionOpen,setInteractionOpen]=useState(false)
+  const [scenesCollapsed,setScenesCollapsed]=useState(false)
   const sessionMenu=useRef<HTMLDetailsElement>(null),outputsMenu=useRef<HTMLDetailsElement>(null)
   const closeSessionMenu=()=>{if(sessionMenu.current)sessionMenu.current.open=false}
   const [search,setSearch]=useState(''),[activeScene,setActiveScene]=useState(''),[activating,setActivating]=useState(false)
@@ -473,25 +471,30 @@ function Master({ s, c, game, change, saveStatus }: { s: Session; c: Campaign; g
   const maps=scenes.filter(supportsMap),mapResource=maps.find(r=>r.id===s.mapScene)??maps.find(r=>r.id===s.scene)??maps[0]
   const [sceneLayout,setSceneLayout]=useTableLayout(s.id,scene?.id??'',mapScopeOf(scene))
   const [storedLayout,setLayout]=useTableLayout(s.id,mapResource?.id??'',mapScopeOf(mapResource))
-  const layout={...storedLayout,pins:storedLayout.pins??mapResource?.mapPins,routes:storedLayout.routes??mapResource?.mapRoutes}
+  const layout={...storedLayout,heroes:false,pins:storedLayout.pins??mapResource?.mapPins,routes:storedLayout.routes??mapResource?.mapRoutes}
   const tvProfile=visualProfile(sceneLayout.tvVisual??scene?.environment?.tvVisual??(game.settings.reduced?{paused:true}:undefined)),mapProfile=visualProfile(layout.mapVisual??mapResource?.environment?.mapVisual??(game.settings.reduced?{paused:true}:undefined))
   const selected=mode==='Mapa'?mapResource:scene
   const library=mode==='Mapa'?maps:scenes.filter(supportsScene)
 
   const audio=useSceneAudio(c.resources,game.settings.audio,setNotice,c.id==='vale-estelar',s.id)
   useEffect(()=>{if(!notice||notice.toLowerCase().includes('falha'))return;const id=window.setTimeout(()=>setNotice(''),4000);return()=>window.clearTimeout(id)},[notice])
-  const sceneNpcs=c.resources.filter(r=>r.category==='NPCs'&&scene?.environment?.npcIds?.includes(r.id))
+  const characters=characterLibrary(c)
+  const cues:CastCue[]=scene?(s.castByScene?.[scene.id]??(scene.environment?.npcIds??[]).map(id=>({id}))).filter(cue=>characters.some(ch=>ch.id===cue.id)):[]
+  const sceneNpcs=resolveCast(characters,cues)
+  function setCues(next:CastCue[]){if(scene)update({castByScene:{...s.castByScene,[scene.id]:next}})}
+  function saveScript(script:string){if(!scene)return;change({...game,campaigns:game.campaigns.map(camp=>camp.id===c.id?{...camp,resources:camp.resources.map(r=>r.id===scene.id?{...r,fields:{...r.fields,script}}:r)}:camp)});setNotice('Roteiro salvo.')}
+
 
   const update = (v: Partial<Session>) => change({ ...game, sessions: [{ ...s, ...v, savedAt: new Date().toISOString() }, ...game.sessions.filter(old => old.id !== s.id)] })
   function selectResource(id:string){if(mode==='Mapa')update({mapScene:id});else update({scene:id,mapScene:mapResource?.id});setNotice('')}
   const dest = `/session/${s.id}`
   const bundleKey=presentationKey(s.id+'-outputs')
   function outputs(){try{const raw=localStorage.getItem(bundleKey);if(raw)return JSON.parse(raw) as {tv:PublicPresentation|null;map:PublicPresentation|null}}catch{}return {tv:getPublic(presentationKey(s.id)),map:getPublic(presentationKey(s.id+'-map'))}}
-  function snapshot(map:boolean):PublicPresentation {const r=(map?mapResource:scene)!;return {title:r.name,description:'',cover:map?undefined:sceneBackground(r)??c.cover,map:map?sceneMap(r):undefined,sceneId:r.id,mapScope:map?mapScopeOf(r):undefined,video:map?r.mapVideo:r.backgroundVideo,visual:map?mapProfile:tvProfile,mapPins:map?layout.pins:undefined,mapRoutes:map?layout.routes:undefined,transition:game.settings.reduced?'cut':transitionOverride??r.environment?.transition??'cut',npcs:map?undefined:sceneNpcs.map(n=>({name:n.name,art:n.art}))}}
+  function snapshot(map:boolean):PublicPresentation {const r=(map?mapResource:scene)!;return {title:r.name,description:'',cover:map?undefined:sceneBackground(r)??c.cover,map:map?sceneMap(r):undefined,sceneId:r.id,mapScope:map?mapScopeOf(r):undefined,video:map?r.mapVideo:r.backgroundVideo,visual:map?mapProfile:tvProfile,mapPins:map?layout.pins:undefined,mapRoutes:map?layout.routes:undefined,transition:game.settings.reduced?'cut':transitionOverride??r.environment?.transition??'cut',npcs:map?undefined:sceneNpcs}}
   function publish(map:boolean,clear=false){try{if(!(map?mapResource:scene)&&!clear)return;const out=outputs();out[map?'map':'tv']=clear?null:snapshot(map);localStorage.setItem(bundleKey,JSON.stringify(out));setNotice(clear?'Saída limpa.':map?'Mapa publicado.':'Cena publicada.')}catch{setNotice('Falha ao publicar a saída.')}}
-  function patchTV(patch:Partial<PublicPresentation>,publishIfEmpty=false){try{const out=outputs();if(!out.tv){if(!publishIfEmpty||!scene)return;out.tv=snapshot(false)}out.tv={...out.tv,...patch};localStorage.setItem(bundleKey,JSON.stringify(out))}catch{setNotice('Falha ao atualizar a TV.')}}
+  function applyCast(){if(!scene)return;try{const out=outputs();if(out.tv?.sceneId!==scene.id){publish(false);return}out.tv={...out.tv,npcs:sceneNpcs,shop:undefined,battle:undefined};localStorage.setItem(bundleKey,JSON.stringify(out));setNotice('Elenco atualizado na TV.')}catch{setNotice('Falha ao atualizar o elenco.')}}
   async function activate(){if((!scene&&!mapResource)||activating)return;setActivating(true);try{localStorage.setItem(bundleKey,JSON.stringify({tv:scene?snapshot(false):outputs().tv,map:mapResource?snapshot(true):outputs().map}));setActiveScene((scene?.id??'')+'|'+(mapResource?.id??''));setNotice(scene&&mapResource?'Cena e mapa publicados.':scene?'Cena publicada.':'Mapa publicado.');if(!scene)return;void audio.transition(scene);const color=scene.environment?.ledColor??(c.id==='vale-estelar'?({taverna:'#bc7837',floresta:'#308c6c',ruinas:'#5968bc'} as Record<string,string>)[scene.id]:undefined);if(!color)return;await workbenchRequest('/lighting',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({color,brightness:scene.environment?.brightness??70})})}catch(e){setNotice('Falha de iluminação/publicação: '+(e instanceof Error?e.message:'falha'));}finally{setActivating(false)}}
-  return <main className={`master-compact master-hud-v2 mx-auto grid min-h-dvh max-w-[1700px] content-start gap-2 p-2 md:h-dvh md:grid-rows-[auto_minmax(0,1fr)_auto] md:content-stretch`}>
+  return <main className={`master-compact master-hud-v2 director-workspace mx-auto grid min-h-dvh max-w-[1700px] content-start gap-2 p-2 md:h-dvh md:grid-rows-[auto_minmax(0,1fr)] md:content-stretch`}>
     <header className="master-topbar relative z-20 flex flex-wrap items-center justify-between gap-2 border-b border-gold/30 pb-3">
       <div className="flex min-w-0 flex-1 items-center gap-3">
         <details ref={sessionMenu} className="relative shrink-0" onKeyDown={e=>{if(e.key==='Escape'){closeSessionMenu();sessionMenu.current?.querySelector('summary')?.focus()}}}>
@@ -521,7 +524,7 @@ function Master({ s, c, game, change, saveStatus }: { s: Session; c: Campaign; g
       </div>
       {mixerOpen&&<MixerFlyout audio={audio} scene={scene} tracks={c.resources.filter(r=>r.category==='Sons e músicas'&&!!r.audioId)} onStart={()=>scene&&void audio.transition(scene)} onClose={()=>setMixerOpen(false)}/>}
     </header>
-    <div className={`master-workspace grid min-h-0 gap-3 ${scenesCollapsed?'md:grid-cols-[42px_minmax(0,1fr)]':'md:grid-cols-[220px_minmax(0,1fr)]'}`}>
+    <div className={`master-workspace grid min-h-0 gap-3 ${directorPanel&&scene?'director-panel-open':''} ${scenesCollapsed?'md:grid-cols-[42px_minmax(0,1fr)]':'md:grid-cols-[220px_minmax(0,1fr)]'}`}>
       <aside className={`${panel} !p-2 md:overflow-auto`} aria-label="Cenas e mapas">
         <div className="flex items-center justify-between gap-1">{!scenesCollapsed&&<h2 className="font-display text-xl font-bold">Cenas e mapas</h2>}<button type="button" className={btn+' !min-h-9 !px-2'} title={scenesCollapsed?'Expandir cenas':'Recolher cenas'} aria-label={scenesCollapsed?'Expandir cenas':'Recolher cenas'} aria-expanded={!scenesCollapsed} onClick={()=>setScenesCollapsed(x=>!x)}><Icon name={scenesCollapsed?'arrow':'back'} size={18}/></button></div>
         {!scenesCollapsed&&<><div className="library-tabs">{['Mapa','Cena'].map(m=><button key={m} className={btn} aria-label={m} aria-pressed={mode===m} onClick={()=>{setMode(m);setSearch('');setEditingMap(false)}}>{m==='Mapa'?'Mapas':'Cenas'}</button>)}</div><input className={input+" my-3"} aria-label="Pesquisar cenas e mapas" placeholder="Nome ou código…" value={search} onChange={e=>setSearch(e.target.value)}/>{mode==='Mapa'&&<div className="map-scopes">{(['all','world','region','local'] as const).map(k=><button key={k} className={scope===k?'chosen':''} aria-label={k==='all'?'Todos os mapas':mapScopes[k]} onClick={()=>setScope(k)}>{k==='all'?'Todos':k==='world'?'Mundo':k==='region'?'Regiões':'Locais'}</button>)}</div>}<SceneDirectory key={mode+scope} scenes={library} selected={selected?.id??''} search={search} scope={mode==='Mapa'&&scope!=='all'?scope:undefined} onSelect={selectResource} render={item=><button className={btn+' w-full !justify-start text-left'} key={item.id} aria-pressed={item.id===selected?.id} onClick={()=>selectResource(item.id)}><span className="scene-choice"><Art src={mode==='Mapa'?sceneMap(item):sceneBackground(item)} className="scene-thumb"/><span><span className="scene-code">{item.code}</span><strong>{item.name}</strong>{mode==='Mapa'&&<small className="scene-code">{mapScopes[mapScopeOf(item)]}{maps.some(r=>r.parentSceneId===item.id)?' · ▸':''}</small>}</span></span></button>}/>{!library.length&&<Link className={btn} to={`/campaigns/${c.id}/configure`}>Adicionar {mode==='Mapa'?'mapa':'cena'}</Link>}</>}
@@ -529,18 +532,17 @@ function Master({ s, c, game, change, saveStatus }: { s: Session; c: Campaign; g
       </aside>
       <div className="master-stage grid min-h-0 min-w-0 gap-2 md:flex md:flex-col">
       <section className="master-preview relative isolate flex min-h-48 flex-col overflow-hidden rounded-sm border border-gold/35 bg-ink md:min-h-0 md:flex-1">
-        {mode !== 'Mapa' && scene && <div className="absolute inset-0 -z-10"><StageMedia image={sceneBackground(scene)??c.cover} video={scene?.backgroundVideo} profile={tvProfile} fit="cover"/></div>}
-        <div className="preview-toolbar flex items-center gap-2 bg-night/90 p-2"><div className="mr-auto min-w-0"><span className="preview-label">{mode==='Mapa'?'PROJETOR':'TV'} · PRÉVIA</span><h2 className="preview-name">{selected?.name??'Selecione um recurso'}</h2></div>{selected&&<details className="stage-tool-menu"><summary className={btn+' cursor-pointer list-none'}>Ferramentas ▾</summary><div className="stage-tool-options"><button className={btn} onClick={e=>{e.currentTarget.closest('details')!.open=false;setStageMenu(stageMenu==='atmosphere'?undefined:'atmosphere');setBrush(undefined);setPinDestination('')}}>Atmosfera</button>{mode==='Mapa'&&<><button className={btn} onClick={e=>{e.currentTarget.closest('details')!.open=false;setStageMenu(stageMenu==='map'?undefined:'map');setBrush(undefined);setPinDestination('')}}>Névoa / escala</button><button className={btn} onClick={e=>{e.currentTarget.closest('details')!.open=false;setEditingMap(!editingMap)}}>{editingMap?'Concluir ajuste':'Ajustar mesa'}</button></>}</div></details>}{(stageMenu||editingMap)&&<button className={btn} onClick={()=>{setStageMenu(undefined);setEditingMap(false);setBrush(undefined);setPinDestination('')}}>Concluir</button>}</div>
+        
+        <div className="preview-toolbar flex items-center gap-2 bg-night/90 p-2"><div className="mr-auto min-w-0"><span className="preview-label">{mode==='Mapa'?'PROJETOR':'TV'} · PRÉVIA</span><h2 className="preview-name">{selected?.name??'Selecione um recurso'}</h2></div>{scene&&<><button className={btn} aria-pressed={directorPanel==='script'} onClick={()=>setDirectorPanel(v=>v==='script'?undefined:'script')}><Icon name="book" size={16}/>Roteiro</button><button className={btn} aria-pressed={directorPanel==='cast'} onClick={()=>{setDirectorPanel(v=>v==='cast'?undefined:'cast');setMode('Cena')}}><Icon name="people" size={16}/>Personagens{sceneNpcs.length>0&&<span className="cast-badge">{sceneNpcs.length}</span>}</button></>}{selected&&<details className="stage-tool-menu"><summary className={btn+' cursor-pointer list-none'}>Ferramentas ▾</summary><div className="stage-tool-options"><button className={btn} onClick={e=>{e.currentTarget.closest('details')!.open=false;setStageMenu(stageMenu==='atmosphere'?undefined:'atmosphere');setBrush(undefined);setPinDestination('')}}>Atmosfera</button>{mode==='Mapa'&&<><button className={btn} onClick={e=>{e.currentTarget.closest('details')!.open=false;setStageMenu(stageMenu==='map'?undefined:'map');setBrush(undefined);setPinDestination('')}}>Névoa / escala</button><button className={btn} onClick={e=>{e.currentTarget.closest('details')!.open=false;setEditingMap(!editingMap)}}>{editingMap?'Concluir ajuste':'Ajustar mesa'}</button></>}</div></details>}{(stageMenu||editingMap)&&<button className={btn} onClick={()=>{setStageMenu(undefined);setEditingMap(false);setBrush(undefined);setPinDestination('')}}>Concluir</button>}</div>
         {stageMenu==='atmosphere'&&selected&&<StageControls map={mode==='Mapa'} value={mode==='Mapa'?mapProfile:tvProfile} onChange={v=>mode==='Mapa'?setLayout({...layout,mapVisual:v}):setSceneLayout({...sceneLayout,tvVisual:v})}/>}
         {mode==='Mapa'&&mapResource&&stageMenu==='map'&&<MapTools key={mapResource.id} layout={layout} change={setLayout} brush={brush} setBrush={setBrush} brushSize={brushSize} setBrushSize={setBrushSize} player={playerView} setPlayer={setPlayerView} scenes={maps.filter(x=>x.id!==mapResource.id)} pinDestination={pinDestination} setPinDestination={setPinDestination} previous={previousFog} setPrevious={setPreviousFog} onSavePins={()=>{change({...game,campaigns:game.campaigns.map(camp=>camp.id===c.id?{...camp,resources:camp.resources.map(r=>r.id===mapResource.id?{...r,mapPins:layout.pins??[],mapRoutes:layout.routes??[]}:r)}:camp)});setNotice('Locais e rotas registrados na cena.')}}/>}
-        {mode==='Mapa'&&mapResource&&<div className="relative flex-1 min-h-0"><TacticalMap key={mapResource.id} src={sceneMap(mapResource)} video={mapResource.mapVideo} profile={mapProfile} fallback={['taverna','floresta','ruinas'].includes(mapResource.id)?<MapArt scene={mapResource.id}/>:<div className="grid h-full place-items-center text-mist">Nenhum mapa configurado</div>} layout={layout} heroes={tableHeroes} onChange={setLayout} editing={editingMap&&!brush} brush={brush} brushSize={brushSize} gm={!playerView} master camera={camera} onCamera={setCamera} onPublishCamera={view=>{setLayout({...layout,publicCamera:view});setNotice(outputs().map?.sceneId===mapResource.id?'Enquadramento enviado.':'Enquadramento preparado para este mapa.')}} onStrokeStart={()=>setPreviousFog(layout.fog??clearFog)} onPin={id=>{if(!brush&&!pinDestination&&maps.some(x=>x.id===id)){update({mapScene:id});setScope('all')}}} placePin={pinDestination?(x,y)=>{const target=maps.find(r=>r.id===pinDestination);if(target){setLayout({...layout,pins:[...(layout.pins??[]),{id:uid(),sceneId:target.id,label:target.name,x,y,visible:false}]});setPinDestination('')}}:undefined}/></div>}
-        {mode==='Cena'&&sceneNpcs.length>0&&<div className="flex flex-1 items-end justify-end gap-2 p-4">{sceneNpcs.map(n=><div key={n.id} className="relative h-40 max-w-[30%]"><Art src={n.art} alt={n.name} className="h-full w-full rounded border border-gold/60 bg-night object-contain"/><p className="absolute bottom-0 inset-x-0 bg-night/80 p-1 text-center text-sm">{n.name}</p></div>)}</div>}
-        {scene && !interactionOpen && mode!=='Mapa' && <p className="mt-auto bg-night/90 p-3 text-parchment">{scene.description}</p>}
+        {mode==='Mapa'&&mapResource&&<div className="relative flex-1 min-h-0"><TacticalMap key={mapResource.id} src={sceneMap(mapResource)} video={mapResource.mapVideo} profile={mapProfile} fallback={['taverna','floresta','ruinas'].includes(mapResource.id)?<MapArt scene={mapResource.id}/>:<div className="grid h-full place-items-center text-mist">Nenhum mapa configurado</div>} layout={layout} heroes={[]} stageOnly onChange={setLayout} editing={editingMap&&!brush} brush={brush} brushSize={brushSize} gm={!playerView} master camera={camera} onCamera={setCamera} onPublishCamera={view=>{setLayout({...layout,publicCamera:view});setNotice(outputs().map?.sceneId===mapResource.id?'Enquadramento enviado.':'Enquadramento preparado para este mapa.')}} onStrokeStart={()=>setPreviousFog(layout.fog??clearFog)} onPin={id=>{if(!brush&&!pinDestination&&maps.some(x=>x.id===id)){update({mapScene:id});setScope('all')}}} placePin={pinDestination?(x,y)=>{const target=maps.find(r=>r.id===pinDestination);if(target){setLayout({...layout,pins:[...(layout.pins??[]),{id:uid(),sceneId:target.id,label:target.name,x,y,visible:false}]});setPinDestination('')}}:undefined}/></div>}
+        {mode==='Cena'&&scene&&<div className="scene-director-canvas relative isolate flex-1 min-h-0"><div className="scene-director-frame"><StageMedia image={sceneBackground(scene)??c.cover} video={scene.backgroundVideo} profile={tvProfile}/><SceneCast characters={sceneNpcs}/></div></div>}
       </section>
-        <div className={interactionOpen?'master-deck min-h-0 overflow-auto md:shrink-0':'hidden'} aria-label="Painel de ações"><SessionControls key={s.id} s={s} c={c} heroBar={heroBar} actionBar={actionBar} onParty={setTableHeroes} onPanelChange={setInteractionOpen} onFocusMode={setScenesCollapsed} onShop={(shop:PublicShop|undefined)=>patchTV({shop,battle:undefined},!!shop)} onBattle={(active,turn,round)=>patchTV({shop:undefined,battle:active?{turn:turn??'',round:round??1}:undefined})}/></div>
       </div>
+      {directorPanel&&scene&&<aside className="director-side-panel" aria-label={directorPanel==='cast'?'Controle de personagens':'Roteiro privado'}><div className="director-panel-header"><h2>{directorPanel==='cast'?'Personagens':'Roteiro'}</h2><button className={btn} aria-label="Fechar painel" onClick={()=>setDirectorPanel(undefined)}><Icon name="cross" size={18}/></button></div>{directorPanel==='cast'?<CastPanel key={scene.id} characters={characters} cues={cues} onChange={setCues} onApply={applyCast} live={outputs().tv?.sceneId===scene.id}/>:<ScriptPanel key={scene.id} scene={scene} onSave={saveScript}/>}</aside>}
     </div>
-    <footer className="master-bottom grid gap-2 border-t border-gold/30 pt-2"><div className="party-dock" aria-label="Grupo" ref={setHeroBar}/><div className="action-dock" ref={setActionBar}/>{notice&&<div role="status" className="publication-event"><span>{notice}</span><button className="rounded px-2 text-mist hover:text-parchment" aria-label="Dispensar aviso" onClick={()=>setNotice('')}>×</button></div>}</footer>
+    {notice&&<div role="status" className="publication-event"><span>{notice}</span><button className="rounded px-2 text-mist hover:text-parchment" aria-label="Dispensar aviso" onClick={()=>setNotice('')}>×</button></div>}
     {end && <Modal title="Encerrar a sessão?" close={() => setEnd(false)}><p className="mb-4 text-mist">O capítulo será preservado no histórico.</p><button className={primary} onClick={() => { update({ ended: true }); go(`/campaigns/${c.id}/history`) }}>Encerrar e salvar</button></Modal>}
   </main>
 }

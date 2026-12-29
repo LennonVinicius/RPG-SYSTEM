@@ -21,10 +21,12 @@ export type Campaign = {
   id: string; name: string; description: string; system: string; cover?: string;
   archived: boolean; heroes: Hero[]; resources: Resource[];
 }
-export type Session = { id: string; campaignId: string; title: string; number: number; scene: string; mapScene?:string; savedAt: string; notes: string; ended?: boolean }
+export type CastCue = {id:string;expression?:number}
+export type PublicCharacter = {name:string;art?:string}
+export type Session = { id: string; campaignId: string; title: string; number: number; scene: string; mapScene?:string; castByScene?:Record<string,CastCue[]>; savedAt: string; notes: string; ended?: boolean }
 export type Settings = { reduced: boolean; large: boolean; table: string; audio: number; mode: string; spoilers: boolean }
 export type Game = { campaigns: Campaign[]; library: Resource[]; sessions: Session[]; settings: Settings }
-export type PublicPresentation = { title: string; description: string; cover?: string; map?: string; sceneId?: string; mapScope?:MapScope; video?:string; visual?:VisualProfile; mapPins?:MapPin[]; mapRoutes?:MapRoute[]; transition?:SceneTransition; shop?:{name:string;items:string[]}; battle?:{turn:string;round:number}; npcs?: {name:string;art?:string}[] }
+export type PublicPresentation = { title: string; description: string; cover?: string; map?: string; sceneId?: string; mapScope?:MapScope; video?:string; visual?:VisualProfile; mapPins?:MapPin[]; mapRoutes?:MapRoute[]; transition?:SceneTransition; shop?:{name:string;items:string[]}; battle?:{turn:string;round:number}; npcs?: PublicCharacter[] }
 export const art = '/game/art/menu.webp'
 export const sceneArt: Record<string, {background: string; map?: string}> = { taverna: {background:'/game/art/tavern.webp',map:'/game/art/map-tavern.webp'}, floresta: {background:'/game/art/forest.webp',map:'/game/art/map-forest.webp'}, ruinas: {background:'/game/art/ruins.webp'} }
 export const genres = ['Cenas e mapas', 'NPCs', 'Heróis', 'Objetos', 'Inimigos e criaturas', 'Combates e encontros', 'Documentos', 'Itens', 'Armas', 'Equipamentos', 'Magias e proezas', 'Missões', 'Eventos', 'Sons e músicas', 'Iluminação', 'Locais e rotas', 'Companheiros', 'Facções e reputação', 'Economia e moedas', 'Negócios e propriedades', 'Atividades e coleta', 'Projetos e receitas', 'Transportes e portais', 'Regras', 'Informações da campanha']

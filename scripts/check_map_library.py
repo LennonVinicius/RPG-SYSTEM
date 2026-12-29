@@ -32,7 +32,7 @@ with sync_playwright() as p:
     expect(page.get_by_role('heading',name='Mapa mundial de teste')).to_be_visible()
     expect(page.get_by_role('button',name='Ação livre / IA')).to_have_count(0)
     expect(page.get_by_role('button',name='Ampliar palco')).to_have_count(0)
-    expect(page.get_by_label('Painel de ações',exact=True)).to_be_hidden()
+    expect(page.get_by_label('Painel de ações',exact=True)).to_have_count(0)
     expect(page.locator('.tactical-grid')).to_have_count(0)
     assert page.locator('.master-preview').bounding_box()['height']>=430
     if args.screenshots:
