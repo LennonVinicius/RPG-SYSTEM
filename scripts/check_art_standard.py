@@ -1,0 +1,38 @@
+"""Test widescreen imports before generating the campaign's art library."""
+import argparse,base64,re
+from pathlib import Path
+from playwright.sync_api import sync_playwright, expect
+p=argparse.ArgumentParser(description=__doc__)
+p.add_argument('--base-url',default='http://127.0.0.1:8765')
+p.add_argument('--browser')
+p.add_argument('--square-video',type=Path,required=True)
+p.add_argument('--widescreen-video',type=Path,required=True)
+args=p.parse_args()
+with sync_playwright() as pw:
+    b=pw.chromium.launch(executable_path=args.browser,args=['--no-sandbox','--disable-dev-shm-usage'])
+    ctx=b.new_context(viewport={'width':1280,'height':720})
+    page=ctx.new_page()
+    page.goto(args.base_url+'/game/campaigns/vale-estelar/configure/taverna')
+    page.get_by_role('button',name='Ambiente e saídas').click()
+    png=page.evaluate("""()=>{let c=document.createElement('canvas');c.width=1920;c.height=1920;let x=c.getContext('2d');x.fillStyle='#445555';x.fillRect(0,0,1920,1920);return c.toDataURL('image/png').split(',')[1]}""")
+    for name in ['Cenário para TV','Mapa para projetor']:
+        page.get_by_label(name+' — arquivo').set_input_files({'name':'square-fixture.png','mimeType':'image/png','buffer':base64.b64decode(png)})
+        page.get_by_role('button',name='Aplicar recorte').click()
+        img=page.get_by_role('img',name=name,exact=True)
+        expect(img).to_have_attribute('src',re.compile('^data:image/'))
+        assert img.evaluate("""async i=>{await i.decode();return i.naturalWidth===1920 && i.naturalHeight===1080}""")
+    page.get_by_label('Vídeo do mapa (projetor)').set_input_files(str(args.square_video))
+    expect(page.get_by_text('O vídeo precisa ser horizontal 16:9.',exact=False)).to_be_visible()
+    page.get_by_label('Vídeo do mapa (projetor)').set_input_files(str(args.widescreen_video))
+    expect(page.get_by_text('Vídeo registrado. Salve a cena.')).to_be_visible()
+    page.get_by_role('button',name='Salvar cena',exact=True).click()
+    page.wait_for_timeout(800)
+    page.goto(args.base_url+'/game/play')
+    page.get_by_role('button',name='Iniciar nova sessão').click()
+    page.get_by_role('button',name='Começar sessão').click()
+    page.get_by_role('button',name='Publicar mapa',exact=True).click()
+    proj=ctx.new_page();proj.goto(page.url.replace('/master','/map'))
+    proj.wait_for_function('document.querySelector("video")?.readyState>=2')
+    assert proj.locator('.tactical-image').evaluate('(el)=>Math.abs(el.clientWidth-innerWidth)<=2&&Math.abs(el.clientHeight-innerHeight)<=2')
+    print('PASS: 1920x1080 image crop, square video rejected, widescreen video accepted, projector fills 16:9 viewport')
+    b.close()

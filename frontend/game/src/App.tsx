@@ -1,3 +1,4 @@
+import {PORTRAIT_MAX_EDGE} from './mediaStandards'
 import {mapScopes,mapScopeOf,supportsMap,supportsScene,type MapScope} from './game'
 import {fitCamera,type Camera} from './MapCamera'
 import {SceneDirectory} from './SceneHierarchy'
@@ -209,7 +210,7 @@ function HeroForm({ hero, onSave }: { hero: Hero; onSave: (h: Hero) => void }) {
     <Field label="Nome"><input required className={input} value={value.name} onChange={e => set({ ...value, name: e.target.value })} /></Field>
     <Field label="Título ou papel na aventura"><input className={input} value={value.role} onChange={e => set({ ...value, role: e.target.value })} /></Field>
     <Field label="História"><textarea className={input} rows={3} value={value.story} onChange={e => set({ ...value, story: e.target.value })} /></Field>
-    <ImageCrop label="Retrato do herói" preserveAlpha value={value.art} aspect={3/4} maxWidth={1000} onChange={art=>set(old=>({...old,art}))}/>
+    <ImageCrop label="Retrato do herói" preserveAlpha value={value.art} aspect={3/4} maxWidth={PORTRAIT_MAX_EDGE} hint="3:4 · fundo transparente · corpo inteiro" onChange={art=>set(old=>({...old,art}))}/>
     <button className={`${primary} justify-self-end`}>Salvar herói</button>
   </form>
 }
@@ -440,7 +441,7 @@ function PublicScreen({ id, map }: { id: string; map?: boolean }) {
   }, [key,bundle])
   return <main className="relative isolate grid min-h-dvh place-items-center overflow-hidden bg-[#080e13]">
     {data ? map ? <div className="absolute inset-0"><TacticalMap src={data.map} video={data.video} profile={profile} fallback={['taverna','floresta','ruinas'].includes(data.sceneId??'')?<MapArt scene={data.sceneId}/>:<div className="grid h-full place-items-center text-mist">Nenhum mapa configurado</div>} layout={layout} heroes={[]} stageOnly/></div> : <>
-      <div className="absolute inset-0 -z-20"><StageMedia image={data.cover} video={data.video} profile={profile}/></div>
+      <div className="absolute inset-0 -z-20"><StageMedia image={data.cover} video={data.video} profile={profile} fit="cover"/></div>
       {(profile.title||data.description)&&<div className="absolute inset-0 -z-10 bg-linear-to-t from-black/95 via-transparent to-transparent" />}
       <SceneCast characters={data.npcs??[]}/>
       {(profile.title||data.description)&&<div className="mt-auto w-full p-[6vw]">{profile.title&&<h1 className="mt-2 font-display text-[clamp(2.5rem,6vw,7rem)] leading-none font-bold break-words">{data.title}</h1>}{data.description && <p className="mt-3 max-w-2xl text-lg text-parchment">{data.description}</p>}</div>}
@@ -537,7 +538,7 @@ function Master({ s, c, game, change, saveStatus }: { s: Session; c: Campaign; g
         {stageMenu==='atmosphere'&&selected&&<StageControls map={mode==='Mapa'} value={mode==='Mapa'?mapProfile:tvProfile} onChange={v=>mode==='Mapa'?setLayout({...layout,mapVisual:v}):setSceneLayout({...sceneLayout,tvVisual:v})}/>}
         {mode==='Mapa'&&mapResource&&stageMenu==='map'&&<MapTools key={mapResource.id} layout={layout} change={setLayout} brush={brush} setBrush={setBrush} brushSize={brushSize} setBrushSize={setBrushSize} player={playerView} setPlayer={setPlayerView} scenes={maps.filter(x=>x.id!==mapResource.id)} pinDestination={pinDestination} setPinDestination={setPinDestination} previous={previousFog} setPrevious={setPreviousFog} onSavePins={()=>{change({...game,campaigns:game.campaigns.map(camp=>camp.id===c.id?{...camp,resources:camp.resources.map(r=>r.id===mapResource.id?{...r,mapPins:layout.pins??[],mapRoutes:layout.routes??[]}:r)}:camp)});setNotice('Locais e rotas registrados na cena.')}}/>}
         {mode==='Mapa'&&mapResource&&<div className="relative flex-1 min-h-0"><TacticalMap key={mapResource.id} src={sceneMap(mapResource)} video={mapResource.mapVideo} profile={mapProfile} fallback={['taverna','floresta','ruinas'].includes(mapResource.id)?<MapArt scene={mapResource.id}/>:<div className="grid h-full place-items-center text-mist">Nenhum mapa configurado</div>} layout={layout} heroes={[]} stageOnly onChange={setLayout} editing={editingMap&&!brush} brush={brush} brushSize={brushSize} gm={!playerView} master camera={camera} onCamera={setCamera} onPublishCamera={view=>{setLayout({...layout,publicCamera:view});setNotice(outputs().map?.sceneId===mapResource.id?'Enquadramento enviado.':'Enquadramento preparado para este mapa.')}} onStrokeStart={()=>setPreviousFog(layout.fog??clearFog)} onPin={id=>{if(!brush&&!pinDestination&&maps.some(x=>x.id===id)){update({mapScene:id});setScope('all')}}} placePin={pinDestination?(x,y)=>{const target=maps.find(r=>r.id===pinDestination);if(target){setLayout({...layout,pins:[...(layout.pins??[]),{id:uid(),sceneId:target.id,label:target.name,x,y,visible:false}]});setPinDestination('')}}:undefined}/></div>}
-        {mode==='Cena'&&scene&&<div className="scene-director-canvas relative isolate flex-1 min-h-0"><div className="scene-director-frame"><StageMedia image={sceneBackground(scene)??c.cover} video={scene.backgroundVideo} profile={tvProfile}/><SceneCast characters={sceneNpcs}/></div></div>}
+        {mode==='Cena'&&scene&&<div className="scene-director-canvas relative isolate flex-1 min-h-0"><div className="scene-director-frame"><StageMedia image={sceneBackground(scene)??c.cover} video={scene.backgroundVideo} profile={tvProfile} fit="cover"/><SceneCast characters={sceneNpcs}/></div></div>}
       </section>
       </div>
       {directorPanel&&scene&&<aside className="director-side-panel" aria-label={directorPanel==='cast'?'Controle de personagens':'Roteiro privado'}><div className="director-panel-header"><h2>{directorPanel==='cast'?'Personagens':'Roteiro'}</h2><button className={btn} aria-label="Fechar painel" onClick={()=>setDirectorPanel(undefined)}><Icon name="cross" size={18}/></button></div>{directorPanel==='cast'?<CastPanel key={scene.id} characters={characters} cues={cues} onChange={setCues} onApply={applyCast} live={outputs().tv?.sceneId===scene.id}/>:<ScriptPanel key={scene.id} scene={scene} onSave={saveScript}/>}</aside>}

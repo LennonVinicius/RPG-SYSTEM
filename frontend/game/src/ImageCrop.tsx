@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 
-type Props = { label:string; value?:string; onChange:(value?:string)=>void; aspect?:number; originalRatio?:boolean; maxWidth?:number; preserveAlpha?:boolean }
+type Props = { label:string; value?:string; onChange:(value?:string)=>void; aspect?:number; originalRatio?:boolean; maxWidth?:number; preserveAlpha?:boolean; hint?:string }
 const control='min-h-10 rounded border border-gold/40 bg-night px-3 py-2 text-sm text-parchment hover:border-gold'
 const accepted=['image/jpeg','image/png','image/webp']
 /** The same crop is used for every image. Crop preview and exported pixels share
@@ -10,7 +10,7 @@ export function cropGeometry(iw:number,ih:number,aspect:number,zoom:number,x:num
   const width=baseWidth/zoom,height=baseHeight/zoom
   return {sx:(iw-width)*(x+1)/2,sy:(ih-height)*(y+1)/2,width,height}
 }
-export default function ImageCrop({label,value,onChange,aspect:requestedAspect=1,originalRatio=false,maxWidth=960,preserveAlpha=false}:Props) {
+export default function ImageCrop({label,value,onChange,aspect:requestedAspect=1,originalRatio=false,maxWidth=960,preserveAlpha=false,hint}:Props) {
   const [source,setSource]=useState<string>()
   const [image,setImage]=useState<HTMLImageElement>()
   const aspect=originalRatio&&image?image.naturalWidth/image.naturalHeight:requestedAspect
@@ -43,7 +43,7 @@ export default function ImageCrop({label,value,onChange,aspect:requestedAspect=1
   }
   const clamp=(n:number)=>Math.max(-1,Math.min(1,n))
   return <div className="space-y-2 rounded border border-line bg-night/50 p-3">
-    <p className="text-sm font-medium text-parchment">{label}</p>
+    <p className="text-sm font-medium text-parchment">{label}</p>{hint&&<p className="text-xs text-mist">{hint}</p>}
     {value?<img src={value} alt={label} style={{aspectRatio:originalRatio?undefined:aspect}} className={'max-h-40 w-full rounded '+(originalRatio?'object-contain':'object-cover')}/>:<div style={{aspectRatio:aspect}} className="grid max-h-32 place-items-center rounded border border-dashed border-line text-sm text-mist">Sem imagem</div>}
     <div className="flex flex-wrap gap-2"><button type="button" className={control} onClick={()=>file.current?.click()}>{value?'Substituir e recortar':'Escolher e recortar'}</button>{value&&<button type="button" className={control} onClick={()=>onChange(undefined)}>Remover</button>}</div>
     <input ref={file} aria-label={label+' — arquivo'} type="file" accept={accepted.join(',')} className="sr-only" onChange={e=>{const f=e.target.files?.[0];e.target.value='';if(!f)return;setError('');if(!accepted.includes(f.type)||f.size>20*1024*1024){setError('Use PNG, JPG ou WebP de até 20 MB.');return}setSource(URL.createObjectURL(f))}}/>
