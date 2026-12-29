@@ -341,3 +341,48 @@
 .map-pin-placement{position:absolute;inset:0;cursor:crosshair;background:#0000;border:0;z-index:1}
 .map-pin-editor{display:flex;gap:5px;align-items:center;border-left:1px solid #6b7a79;padding-left:8px}
 .master-preview>.stage-map-tools,.master-preview>.stage-settings{max-height:118px;overflow:auto;flex-shrink:0}
+
+/* Private map camera controls float without reducing the playing area. */
+.map-camera-tools{position:absolute;z-index:5;right:8px;bottom:8px;display:flex;align-items:center;gap:2px;padding:4px;border:1px solid #526873;border-radius:7px;background:#11222bee;box-shadow:0 4px 12px #0008;font:600 12px system-ui;color:#f1e5cb;max-width:calc(100% - 16px)}
+.map-camera-tools button{min-height:32px;border:1px solid transparent;border-radius:4px;padding:3px 8px;white-space:nowrap;color:inherit}
+.map-camera-tools button:hover:not(:disabled),.map-camera-tools button[aria-pressed=true]{background:#38505a}
+.map-camera-tools button:disabled{opacity:.45}
+.map-camera-tools button:last-child{border-left:1px solid #66777b;color:#f1d49a}
+.camera-pan .tactical-image{cursor:grab;touch-action:none}.camera-pan .tactical-image:active{cursor:grabbing}
+.map-route{position:absolute;height:0;border-top:3px dashed #f3cd77;transform-origin:left center;pointer-events:none;filter:drop-shadow(0 1px 2px #000)}
+.map-route.private{border-color:#a0b6c3}
+.master-preview>.stage-map-tools{display:block;max-height:135px;padding:5px 8px}
+.map-tool-tabs{display:flex;gap:4px;flex-wrap:wrap;padding-bottom:4px;border-bottom:1px solid #3a4c53}
+.map-tool-tabs button{border-color:transparent;background:transparent}
+.map-tool-content{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding-top:5px}
+.map-tool-content .map-pin-editor{max-width:100%;min-width:0}
+.map-tool-content .map-pin-editor strong{overflow:hidden;text-overflow:ellipsis;max-width:160px;white-space:nowrap}
+.scene-directory{display:grid;gap:6px}.scene-back{min-height:31px;padding:4px 6px;text-align:left;border:1px solid #526873;border-radius:4px;color:#f1d49a;font-size:11px;overflow-wrap:anywhere}
+.output-transition{position:absolute;inset:0;z-index:40;background:#080e13;pointer-events:none;opacity:0;transition:opacity .36s ease;transform:scaleX(1)}
+.output-transition[data-phase=cover]{opacity:1}
+.output-transition[data-kind=wipe]{opacity:1;transform:scaleX(0);transform-origin:left;transition:transform .36s ease-in-out}
+.output-transition[data-kind=wipe][data-phase=cover]{transform:scaleX(1);transform-origin:left}
+.output-transition[data-kind=wipe][data-phase=reveal]{transform:scaleX(0);transform-origin:right}
+.output-transition[data-phase=idle]{visibility:hidden;transition:none}
+@media(prefers-reduced-motion:reduce){.output-transition{transition:none!important;visibility:hidden}}
+.scene-mixer{display:grid;gap:12px;color:#f2e6d0;font-size:13px}
+.scene-mixer input{width:100%;min-width:0;accent-color:#e3bc76}
+.scene-mixer button,.scene-mixer select{min-height:32px;padding:5px 9px;color:#f1e3c6;background:#203640;border:1px solid #53686e;border-radius:5px}
+.scene-mixer button:disabled{opacity:.45}.scene-mixer button[aria-pressed=true]{color:#eec59d;background:#54392f}
+.scene-mixer small{color:#b4c3c5;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mixer-master{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:7px;background:#172a35;padding:10px;border-radius:6px;border:1px solid #42555e}
+.mixer-master label{grid-column:1/-1;display:flex;justify-content:space-between}
+.mixer-master input{grid-column:1/-1}
+.scene-mixer .mixer-play{background:#d7b675;color:#17222b;font-weight:700}.scene-mixer .mixer-stop{border-color:#ae7972}
+.mixer-channels{display:grid;gap:6px}.mixer-channel{display:grid;grid-template-columns:minmax(0,1fr) minmax(100px,1fr) auto;gap:9px;align-items:center;padding:9px;border-bottom:1px solid #455962}
+.mixer-channel>div{min-width:0}.mixer-channel label{display:grid;gap:2px;justify-items:end}
+.mixer-effects{display:grid;gap:7px}.mixer-pad{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;max-height:120px;overflow:auto}.mixer-pad button{text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mixer-pick{display:flex;gap:5px}.mixer-pick select{min-width:0;flex:1}
+.mixer-indicator{width:7px;height:7px;border-radius:50%;background:#7ebf8d;box-shadow:0 0 5px #7ebf8d99}
+.scene-directory>div>button{width:100%}
+.mixer-flyout{position:absolute;top:100%;right:0;width:min(420px,calc(100vw - 24px));max-height:calc(100dvh - 95px);overflow:auto;z-index:30;background:#192b35;border:1px solid #ac976f;border-top:3px solid #ebc77f;border-radius:9px;box-shadow:0 14px 45px #000a;color:#f4e8ce}
+.mixer-flyout>header{display:flex;justify-content:space-between;align-items:center;padding:11px 15px;border-bottom:1px solid #4a5f66;background:#11232d}
+.mixer-flyout>header h2{font-family:Georgia,serif;font-weight:bold;font-size:21px}.mixer-flyout>header small{font-size:12px;color:#bfc9c8}.mixer-flyout>header button{font-size:22px;min-width:35px;height:35px;border:1px solid #52686e;border-radius:5px;background:#233b46}
+.mixer-flyout-body{padding:12px 14px}
+@media(min-width:768px){.master-hud-v2.scenic-focus:has(.map-camera-tools) .publication-event{bottom:112px}}
+@media(min-width:768px){.master-hud-v2:has(.mixer-flyout) .publication-event{left:15px;right:auto;max-width:min(390px,calc(100vw - 30px))}}

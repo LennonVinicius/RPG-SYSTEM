@@ -1,4 +1,8 @@
-import {StageMedia,StageControls,visualProfile} from './SceneStage'
+import {fitCamera,type Camera} from './MapCamera'
+import {SceneDirectory} from './SceneHierarchy'
+import {useOutputTransition,TransitionCurtain,transitionLabels} from './SceneTransition'
+import {MixerFlyout} from './MixerPanel'
+import {StageMedia,StageControls,visualProfile,type SceneTransition} from './SceneStage'
 import {MapTools} from './MapTools'
 import {clearFog,type FogBrush} from './MapFog'
 import { createContext, useContext, useEffect, useRef, useState } from 'react'
@@ -424,12 +428,12 @@ function PublicScreen({ id, map }: { id: string; map?: boolean }) {
   const key = presentationKey(map ? `${id}-map` : id)
   const bundle = presentationKey(id+'-outputs')
   function read(){try{const raw=localStorage.getItem(bundle);if(raw)return (JSON.parse(raw)[map?'map':'tv']??null) as PublicPresentation|null}catch{}return getPublic(key)}
-  const [data, setData] = useState(read)
+  const {data,receive,phase,kind}=useOutputTransition(read())
   const [error, setError] = useState('')
-  const [localLayout]=useTableLayout(id,data?.sceneId??'');const layout={...localLayout,pins:localLayout.pins??data?.mapPins};const heroes=useTableHeroes(id)
+  const [localLayout]=useTableLayout(id,data?.sceneId??'');const layout={...localLayout,pins:localLayout.pins??data?.mapPins,routes:localLayout.routes??data?.mapRoutes};const heroes=useTableHeroes(id)
   const profile=visualProfile((map?layout.mapVisual:layout.tvVisual)??data?.visual??{title:true})
   useEffect(() => {
-    const sync = (e: StorageEvent) => { if (e.key === key || e.key === bundle || e.key === null) setData(read()) }
+    const sync = (e: StorageEvent) => { if (e.key === key || e.key === bundle || e.key === null) receive(read()) }
     window.addEventListener('storage', sync)
     return () => window.removeEventListener('storage', sync)
   }, [key,bundle])
@@ -442,14 +446,17 @@ function PublicScreen({ id, map }: { id: string; map?: boolean }) {
       {data.shop&&<div className="absolute right-[6vw] top-[12%] w-[42%] rounded border border-gold bg-night/95 p-8"><h2 className="font-display text-4xl text-gold">{data.shop.name}</h2><div className="mt-5 grid gap-3">{data.shop.items.map((item,i)=><p className="border-b border-gold/30 pb-3 text-2xl" key={i}>{item}</p>)}</div></div>}{data.battle&&<div className="absolute top-6 left-6 rounded border border-red-400 bg-night/95 p-4 text-2xl">Combate · Rodada {data.battle.round} · {data.battle.turn}</div>}{(profile.title||data.description)&&<div className="mt-auto w-full p-[6vw]">{profile.title&&<h1 className="mt-2 font-display text-[clamp(2.5rem,6vw,7rem)] leading-none font-bold break-words">{data.title}</h1>}{data.description && <p className="mt-3 max-w-2xl text-lg text-parchment">{data.description}</p>}</div>}
     </> : <div className="grid place-items-center gap-3 text-center"><span className="text-gold"><Crest size={70} /></span><h1 className="font-display text-4xl font-bold">A aventura vai começar</h1><p className="text-mist">Aguardando {map ? 'o mapa' : 'a apresentação'} do mestre.</p></div>}
     <button className={`${btn} absolute top-3 right-3 opacity-0 hover:opacity-100 focus-visible:opacity-100`} onClick={() => { const task = document.fullscreenElement ? document.exitFullscreen?.() : document.documentElement.requestFullscreen?.(); if (task) void task.catch(() => setError('Tela cheia não disponível.')); else setError('Tela cheia não disponível.') }}>Alternar tela cheia</button>
+    <TransitionCurtain phase={phase} kind={kind}/>
     {error && <p role="status" className="absolute top-16 right-3 bg-night p-2 text-gold">{error}</p>}
   </main>
 }
 function Master({ s, c, game, change, saveStatus }: { s: Session; c: Campaign; game: Game; change: (g: Game) => void; saveStatus: string }) {
   const [mode, setMode] = useState('Cena')
+  const [camera,setCamera]=useState<Camera>(fitCamera),[mixerOpen,setMixerOpen]=useState(false),[transitionOverride,setTransitionOverride]=useState<SceneTransition>()
   const [scenicFocus,setScenicFocus]=useState(false),[pinDestination,setPinDestination]=useState(''),[previousFog,setPreviousFog]=useState<string>()
   const [stageMenu,setStageMenu]=useState<'atmosphere'|'map'|undefined>(),[brush,setBrush]=useState<FogBrush>(),[brushSize,setBrushSize]=useState(7),[playerView,setPlayerView]=useState(false)
-  useEffect(()=>{setBrush(undefined);setPinDestination('');setPreviousFog(undefined);setPlayerView(false);setStageMenu(undefined)},[s.scene,mode])
+  useEffect(()=>{setBrush(undefined);setPinDestination('');setPreviousFog(undefined);setPlayerView(false);setStageMenu(undefined);setCamera(fitCamera)},[s.scene,mode])
+  useEffect(()=>setTransitionOverride(undefined),[s.scene])
   const [editingMap,setEditingMap]=useState(false),[tableHeroes,setTableHeroes]=useState<TableHero[]>(()=>readHeroes(s.id))
   const [storedLayout,setLayout]=useTableLayout(s.id,s.scene)
   useEffect(()=>{try{publishHeroes(s.id,tableHeroes)}catch{setNotice('Não foi possível sincronizar as fichas do projetor. Verifique o espaço local.')}},[s.id,tableHeroes])
@@ -463,9 +470,9 @@ function Master({ s, c, game, change, saveStatus }: { s: Session; c: Campaign; g
   const go = useContext(navContext)
   const scenes = c.resources.filter(r => r.category === 'Cenas e mapas')
   const scene = scenes.find(r => r.id === s.scene)
-  const layout={...storedLayout,pins:storedLayout.pins??scene?.mapPins}
+  const layout={...storedLayout,pins:storedLayout.pins??scene?.mapPins,routes:storedLayout.routes??scene?.mapRoutes}
   const tvProfile=visualProfile(layout.tvVisual??scene?.environment?.tvVisual??(game.settings.reduced?{paused:true}:undefined)),mapProfile=visualProfile(layout.mapVisual??scene?.environment?.mapVisual??(game.settings.reduced?{paused:true}:undefined))
-  const audio=useSceneAudio(c.resources,game.settings.audio,setNotice,c.id==='vale-estelar')
+  const audio=useSceneAudio(c.resources,game.settings.audio,setNotice,c.id==='vale-estelar',s.id)
   useEffect(()=>{if(!notice||notice.toLowerCase().includes('falha'))return;const id=window.setTimeout(()=>setNotice(''),4000);return()=>window.clearTimeout(id)},[notice])
   const sceneNpcs=c.resources.filter(r=>r.category==='NPCs'&&scene?.environment?.npcIds?.includes(r.id))
 
@@ -473,7 +480,7 @@ function Master({ s, c, game, change, saveStatus }: { s: Session; c: Campaign; g
   const dest = `/session/${s.id}`
   const bundleKey=presentationKey(s.id+'-outputs')
   function outputs(){try{const raw=localStorage.getItem(bundleKey);if(raw)return JSON.parse(raw) as {tv:PublicPresentation|null;map:PublicPresentation|null}}catch{}return {tv:getPublic(presentationKey(s.id)),map:getPublic(presentationKey(s.id+'-map'))}}
-  function snapshot(map:boolean):PublicPresentation {return {title:scene!.name,description:'',cover:map?undefined:sceneBackground(scene)??c.cover,map:map?sceneMap(scene):undefined,sceneId:scene!.id,video:map?scene!.mapVideo:scene!.backgroundVideo,visual:map?mapProfile:tvProfile,mapPins:map?layout.pins:undefined,npcs:map?undefined:sceneNpcs.map(n=>({name:n.name,art:n.art}))}}
+  function snapshot(map:boolean):PublicPresentation {return {title:scene!.name,description:'',cover:map?undefined:sceneBackground(scene)??c.cover,map:map?sceneMap(scene):undefined,sceneId:scene!.id,video:map?scene!.mapVideo:scene!.backgroundVideo,visual:map?mapProfile:tvProfile,mapPins:map?layout.pins:undefined,mapRoutes:map?layout.routes:undefined,transition:game.settings.reduced?'cut':transitionOverride??scene!.environment?.transition??'cut',npcs:map?undefined:sceneNpcs.map(n=>({name:n.name,art:n.art}))}}
   function publish(map:boolean,clear=false){try{if(!scene&&!clear)return;const out=outputs();out[map?'map':'tv']=clear?null:snapshot(map);localStorage.setItem(bundleKey,JSON.stringify(out));setNotice(clear?'Saída limpa.':map?'Mapa publicado.':'Cena publicada.')}catch{setNotice('Falha ao publicar a saída.')}} 
   function patchTV(patch:Partial<PublicPresentation>,publishIfEmpty=false){try{const out=outputs();if(!out.tv){if(!publishIfEmpty||!scene)return;out.tv=snapshot(false)}out.tv={...out.tv,...patch};localStorage.setItem(bundleKey,JSON.stringify(out))}catch{setNotice('Falha ao atualizar a TV.')}}
   async function activate(){if(!scene||activating)return;setActivating(true);try{localStorage.setItem(bundleKey,JSON.stringify({tv:snapshot(false),map:snapshot(true)}));setActiveScene(scene.id);setNotice('Cena e mapa publicados.');void audio.transition(scene);const color=scene.environment?.ledColor??(c.id==='vale-estelar'?({taverna:'#bc7837',floresta:'#308c6c',ruinas:'#5968bc'} as Record<string,string>)[scene.id]:undefined);if(!color)return;await workbenchRequest('/lighting',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({color,brightness:scene.environment?.brightness??70})})}catch(e){setNotice('Falha de iluminação/publicação: '+(e instanceof Error?e.message:'falha'));}finally{setActivating(false)}}
@@ -495,28 +502,30 @@ function Master({ s, c, game, change, saveStatus }: { s: Session; c: Campaign; g
         <button className={btn} disabled={!scene} onClick={()=>publish(false)}>Publicar cena</button>
         <button className={btn} disabled={!scene} onClick={()=>publish(true)}>Publicar mapa</button>
         <details ref={outputsMenu} className="relative" onKeyDown={e=>{if(e.key==='Escape'&&outputsMenu.current){outputsMenu.current.open=false;outputsMenu.current.querySelector('summary')?.focus()}}}>
-          <summary className={btn+' cursor-pointer list-none [&::-webkit-details-marker]:hidden'}>Telas e áudio <span aria-hidden="true">▾</span></summary>
+          <summary className={btn+' cursor-pointer list-none [&::-webkit-details-marker]:hidden'}>Telas <span aria-hidden="true">▾</span></summary>
           <div className="absolute right-0 top-full mt-2 grid w-52 gap-2 rounded border border-gold/35 bg-night p-3 shadow-xl">
             <a href={appPath(`${dest}/presentation`)} target="_blank" rel="noopener" className={btn}>Abrir TV</a><a href={appPath(`${dest}/map`)} target="_blank" rel="noopener" className={btn}>Abrir mapa</a>
             <button className={btn} onClick={()=>publish(false,true)}>Limpar TV</button><button className={btn} onClick={()=>publish(true,true)}>Limpar mapa</button>
-            <button className={btn} disabled={!scene} onClick={()=>audio.enabled?audio.stop():void audio.transition(scene!)}>{audio.enabled?'Parar áudio':'Ativar áudio'}</button>
+            <label className="grid gap-1 text-xs text-mist">Transição<select className={input} aria-label="Transição da publicação" value={transitionOverride??scene?.environment?.transition??'cut'} onChange={e=>setTransitionOverride(e.target.value as SceneTransition)}>{Object.entries(transitionLabels).map(([id,label])=><option key={id} value={id}>{label}</option>)}</select></label>
           </div>
         </details>
+        <button className={btn} aria-label="Abrir mixer" aria-expanded={mixerOpen} onClick={()=>{setMixerOpen(v=>!v);setNotice('')}}>Mixer{Object.values(audio.playing).some(Boolean)&&<span className="mixer-indicator" aria-hidden="true"/>}</button>
         <button className={primary+' !min-h-11'} disabled={!scene||activating} onClick={()=>void activate()}><Icon name="star"/>{activating?'Iniciando…':activeScene===scene?.id?'Reativar tudo':'Iniciar tudo'}</button>
       </div>
+      {mixerOpen&&<MixerFlyout audio={audio} scene={scene} tracks={c.resources.filter(r=>r.category==='Sons e músicas'&&!!r.audioId)} onStart={()=>scene&&void audio.transition(scene)} onClose={()=>setMixerOpen(false)}/>}
     </header>
     <div className={`master-workspace grid min-h-0 gap-3 ${scenesCollapsed?'md:grid-cols-[42px_minmax(0,1fr)_200px]':'md:grid-cols-[158px_minmax(0,1fr)_200px]'}`}>
       <aside className={`${panel} !p-2 md:overflow-auto`} aria-label="Cenas e mapas">
         <div className="flex items-center justify-between gap-1">{!scenesCollapsed&&<h2 className="font-display text-xl font-bold">Cenas e mapas</h2>}<button type="button" className={btn+' !min-h-9 !px-2'} title={scenesCollapsed?'Expandir cenas':'Recolher cenas'} aria-label={scenesCollapsed?'Expandir cenas':'Recolher cenas'} aria-expanded={!scenesCollapsed} onClick={()=>setScenesCollapsed(x=>!x)}><Icon name={scenesCollapsed?'arrow':'back'} size={18}/></button></div>
-        {!scenesCollapsed&&<><input className={input+" my-3"} aria-label="Pesquisar cenas e mapas" placeholder="Nome ou código…" value={search} onChange={e=>setSearch(e.target.value)}/><div className="grid gap-2">{scenes.filter(item=>(item.name+" "+(item.code??"")).toLocaleLowerCase().includes(search.toLocaleLowerCase())).map(item => <button className={`${btn} !justify-start text-left ${item.id === s.scene ? '!bg-[#463522] !text-gold' : ''}`} key={item.id} aria-pressed={item.id === s.scene} onClick={() => { update({ scene: item.id }); setNotice('') }}><span className="scene-choice"><Art src={sceneBackground(item)} className="scene-thumb" /><span><span className="scene-code">{item.code}</span><strong>{item.name}</strong></span></span></button>)}</div>{!scenes.length && <Link className={btn} to={`/campaigns/${c.id}/configure`}>Adicionar cena</Link>}</>}
+        {!scenesCollapsed&&<><input className={input+" my-3"} aria-label="Pesquisar cenas e mapas" placeholder="Nome ou código…" value={search} onChange={e=>setSearch(e.target.value)}/><SceneDirectory scenes={scenes} selected={s.scene} search={search} onSelect={id=>{update({scene:id});setNotice('')}} render={item=><button className={`${btn} w-full !justify-start text-left ${item.id===s.scene?'!bg-[#463522] !text-gold':''}`} key={item.id} aria-pressed={item.id===s.scene} onClick={()=>{update({scene:item.id});setNotice('')}}><span className="scene-choice"><Art src={sceneBackground(item)} className="scene-thumb"/><span><span className="scene-code">{item.code}</span><strong>{item.name}</strong>{scenes.some(r=>r.parentSceneId===item.id)&&<small className="scene-code">▸ Locais internos</small>}</span></span></button>}/>{!scenes.length && <Link className={btn} to={`/campaigns/${c.id}/configure`}>Adicionar cena</Link>}</>}
       </aside>
       <div className="master-stage grid min-h-0 min-w-0 gap-2 md:flex md:flex-col">
       <section className="master-preview relative isolate flex min-h-48 flex-col overflow-hidden rounded-sm border border-gold/35 bg-ink md:min-h-0 md:flex-1">
         {mode !== 'Mapa' && <div className="absolute inset-0 -z-10"><StageMedia image={sceneBackground(scene)??c.cover} video={scene?.backgroundVideo} profile={tvProfile} fit="cover"/></div>}
         <div className="preview-toolbar flex flex-wrap items-center gap-2 bg-night/90 p-2"><p className="mr-auto px-2 text-sm text-gold">Prévia privada</p>{['Cena', 'Mapa'].map(m => <button className={`${btn} ${m === mode ? '!bg-[#463522] !text-gold' : ''}`} key={m} aria-pressed={mode === m} onClick={() => {setMode(m);if(m!=='Mapa')setEditingMap(false)}}>{m}</button>)}<button className={btn} aria-pressed={scenicFocus} onClick={()=>setScenicFocus(v=>!v)}>{scenicFocus?'Voltar ao HUD':'Ampliar palco'}</button>{scene&&<button className={btn} aria-pressed={stageMenu==='atmosphere'} onClick={()=>{setStageMenu(stageMenu==='atmosphere'?undefined:'atmosphere');setBrush(undefined);setPinDestination('')}}>Atmosfera</button>}{mode==='Mapa'&&<button className={btn} aria-pressed={stageMenu==='map'} onClick={()=>{setStageMenu(stageMenu==='map'?undefined:'map');setBrush(undefined);setPinDestination('')}}>Névoa / escala</button>}{mode==='Mapa'&&<button className={btn} aria-pressed={editingMap} onClick={()=>setEditingMap(!editingMap)}>{editingMap?'Concluir ajuste':'Ajustar mesa'}</button>}</div>
         {stageMenu==='atmosphere'&&scene&&<StageControls map={mode==='Mapa'} value={mode==='Mapa'?mapProfile:tvProfile} onChange={v=>setLayout({...layout,[mode==='Mapa'?'mapVisual':'tvVisual']:v})}/>}
-        {mode==='Mapa'&&scene&&stageMenu==='map'&&<MapTools key={scene.id} layout={layout} change={setLayout} brush={brush} setBrush={setBrush} brushSize={brushSize} setBrushSize={setBrushSize} player={playerView} setPlayer={setPlayerView} scenes={scenes.filter(x=>x.id!==scene.id)} pinDestination={pinDestination} setPinDestination={setPinDestination} previous={previousFog} setPrevious={setPreviousFog} onSavePins={()=>{change({...game,campaigns:game.campaigns.map(camp=>camp.id===c.id?{...camp,resources:camp.resources.map(r=>r.id===scene.id?{...r,mapPins:layout.pins??[]}:r)}:camp)});setNotice('Locais registrados na cena.')}}/>}
-        {mode==='Mapa'&&scene&&<div className="relative flex-1 min-h-0"><TacticalMap key={scene.id} src={sceneMap(scene)} video={scene.mapVideo} profile={mapProfile} fallback={['taverna','floresta','ruinas'].includes(scene.id)?<MapArt scene={scene.id}/>:<div className="grid h-full place-items-center text-mist">Nenhum mapa configurado</div>} layout={layout} heroes={tableHeroes} onChange={setLayout} editing={editingMap&&!brush} brush={brush} brushSize={brushSize} gm={!playerView} master onStrokeStart={()=>setPreviousFog(layout.fog??clearFog)} onPin={id=>{if(!brush&&!pinDestination&&scenes.some(x=>x.id===id))update({scene:id})}} placePin={pinDestination?(x,y)=>{const target=scenes.find(r=>r.id===pinDestination);if(target){setLayout({...layout,pins:[...(layout.pins??[]),{id:uid(),sceneId:target.id,label:target.name,x,y,visible:false}]});setPinDestination('')}}:undefined}/></div>}
+        {mode==='Mapa'&&scene&&stageMenu==='map'&&<MapTools key={scene.id} layout={layout} change={setLayout} brush={brush} setBrush={setBrush} brushSize={brushSize} setBrushSize={setBrushSize} player={playerView} setPlayer={setPlayerView} scenes={scenes.filter(x=>x.id!==scene.id)} pinDestination={pinDestination} setPinDestination={setPinDestination} previous={previousFog} setPrevious={setPreviousFog} onSavePins={()=>{change({...game,campaigns:game.campaigns.map(camp=>camp.id===c.id?{...camp,resources:camp.resources.map(r=>r.id===scene.id?{...r,mapPins:layout.pins??[],mapRoutes:layout.routes??[]}:r)}:camp)});setNotice('Locais e rotas registrados na cena.')}}/>}
+        {mode==='Mapa'&&scene&&<div className="relative flex-1 min-h-0"><TacticalMap key={scene.id} src={sceneMap(scene)} video={scene.mapVideo} profile={mapProfile} fallback={['taverna','floresta','ruinas'].includes(scene.id)?<MapArt scene={scene.id}/>:<div className="grid h-full place-items-center text-mist">Nenhum mapa configurado</div>} layout={layout} heroes={tableHeroes} onChange={setLayout} editing={editingMap&&!brush} brush={brush} brushSize={brushSize} gm={!playerView} master camera={camera} onCamera={setCamera} onPublishCamera={view=>{setLayout({...layout,publicCamera:view});setNotice(outputs().map?.sceneId===scene.id?'Enquadramento enviado.':'Enquadramento preparado para este mapa.')}} onStrokeStart={()=>setPreviousFog(layout.fog??clearFog)} onPin={id=>{if(!brush&&!pinDestination&&scenes.some(x=>x.id===id))update({scene:id})}} placePin={pinDestination?(x,y)=>{const target=scenes.find(r=>r.id===pinDestination);if(target){setLayout({...layout,pins:[...(layout.pins??[]),{id:uid(),sceneId:target.id,label:target.name,x,y,visible:false}]});setPinDestination('')}}:undefined}/></div>}
         {mode==='Cena'&&sceneNpcs.length>0&&<div className="flex flex-1 items-end justify-end gap-2 p-4">{sceneNpcs.map(n=><div key={n.id} className="relative h-40 max-w-[30%]"><Art src={n.art} alt={n.name} className="h-full w-full rounded border border-gold/60 bg-night object-contain"/><p className="absolute bottom-0 inset-x-0 bg-night/80 p-1 text-center text-sm">{n.name}</p></div>)}</div>}
         {scene && !interactionOpen && mode!=='Mapa' && <p className="mt-auto bg-night/90 p-3 text-parchment">{scene.description}</p>}
       </section>
@@ -550,7 +559,7 @@ function PrivateApp({ path }: { path: string }) {
   else if (campaign && page === 'configure' && detail && campaign.resources.some(r=>r.id===detail)) view=<ResourceDetail c={campaign} r={campaign.resources.find(r=>r.id===detail)!} update={updateCampaign}/>
   else if (campaign && page === 'configure') view = <Resources game={game} change={change} c={campaign} />
   else if (campaign && page === 'history') view = <History c={campaign} game={game} change={change} />
-  else if (session && sessionCampaign && !session.ended && page === 'master') view = <Master s={session} c={sessionCampaign} game={game} change={change} saveStatus={status} />
+  else if (session && sessionCampaign && !session.ended && page === 'master') view = <Master key={session.id} s={session} c={sessionCampaign} game={game} change={change} saveStatus={status} />
   else if (section === 'library') view = <Resources game={game} change={change} />
   else if (section === 'settings') view = <SettingsView game={game} change={change} />
   else view = <Shell title="Trilha não encontrada"><Empty>Este capítulo não existe no banco local ou foi encerrado. <Link className={`${btn} mt-3`} to="/">Voltar ao início</Link></Empty></Shell>

@@ -1,4 +1,5 @@
 import {useEffect,useRef,useState,type ReactNode} from 'react'
+export type SceneTransition='cut'|'fade'|'wipe'
 export type VisualProfile={time:'day'|'dusk'|'night';weather:'none'|'rain'|'snow'|'mist'|'embers';intensity:number;paused:boolean;title:boolean}
 export const defaultVisual:VisualProfile={time:'day',weather:'none',intensity:45,paused:false,title:false}
 export type VisualMedia={video?:string;image?:string}

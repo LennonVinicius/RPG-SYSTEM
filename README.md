@@ -62,3 +62,9 @@ perfis visuais independentes. Na sessão, use **Ampliar palco**, **Atmosfera**
 e **Névoa / escala**. Os vídeos ficam na pasta adjacente ao banco
 `<nome-do-banco>.videos`, que precisa acompanhar backups. As saídas
 continuam locais e não precisam de OBS ou de outro VTT.
+
+**P1:** use Mapa superior no cadastro para agrupar locais; na mesa, use
+zoom/arraste privado e **Enviar visão** (bloqueado com zoom em mapa
+calibrado), Locais e Rotas para navegação por destinos, **Telas → Transição**
+e **Mixer** para volumes e efeitos rápidos. Veja o guia de operação P1
+no [estudo do palco e mapa](docs/development/scene-stage-study.md).

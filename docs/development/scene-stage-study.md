@@ -69,15 +69,77 @@ Não foi localizada documentação verificável para a ferramenta com o nome
    do navegador local. Não há exclusão automática de mídia sem referência.
 
 ## Próximos incrementos (não entregues)
-- Editor de mundo persistente com rotas desenhadas entre locais, camadas por
-  reino/região/cidade e mapas de vários andares; navegação por zoom/pan
-  com calibração recalculada; alinhamento fino da grade original.
+- Rotas curvas com pontos intermediários, camadas e mapas de vários andares;
+  alinhamento fino da grade original e calibração com deslocamento físico.
 - Luzes locais e sombras por paredes opcionais, objetos de mapa animados
-  separados, chuva direcional, transições configuráveis e efeitos pontuais
+  separados, chuva direcional, transições sincronizadas por relógio e efeitos visuais pontuais
   acionados pelo mestre. Não supor que o PC consegue todos os efeitos ao mesmo
   tempo: medir no hardware real, reduzir vídeo/efeitos se necessário.
-- Um mixer de som ambiente + música + efeitos independentes, coleção de
-  presets de ambiente, controle LED com feedback quando hardware disponível.
+- Crossfade sonoro e múltiplos efeitos manuais sobrepostos, coleção de presets
+  e controle LED com feedback quando hardware disponível.
 - Persistência servidor de fog/layout e pacote de backup de vídeo/arte; 
   preparar conteúdo da campanha real com assets autorizados, sem depender
   do mapa esquemático de demonstração.
+
+## P1 — navegação, rotas, transições e mixer
+
+### Estudo de organização
+- [Foundry — navegação de cenas](https://foundryvtt.com/article/tutorial-two/):
+  zoom com roda, deslocamento por arraste e organização de cenas. Adaptado
+  com câmera privada e publicação explícita, condição essencial para a mesa física.
+- [Foundry — cenas](https://foundryvtt.com/article/scenes/): preparar e ativar
+  são ações distintas; a navegação do mestre nunca publica automaticamente.
+- [Alchemy — orientação do mestre](https://help.alchemyrpg.com/en/articles/9714185-gamemaster-orientation):
+  prévia de cena e volumes de música e ambiente independentes.
+- [Arkenforge — áudio imersivo](https://arkenforge.com/immersive-audio/):
+  distinguir trilha, ambiente e efeitos rápidos; controlar volume por grupo.
+- [Nielsen Norman Group — Progressive Disclosure](https://www.nngroup.com/articles/progressive-disclosure/):
+  comandos frequentes visíveis, ferramentas específicas agrupadas quando
+  solicitadas. Aplicado com barra de câmera flutuante, abas de mapa e mixer
+  não modal. Não foi copiada a interface de nenhum produto nem mídia externa.
+
+### Operação e decisões
+1. Em Ambiente e saídas, configure **Mapa superior** para associar um local
+   a outro mapa. A lista de cenas navega um nível por vez; a busca localiza
+   cenas em todos os níveis. O cadastro evita referências circulares.
+2. No Mapa, rode a roda do mouse ou use -/+ para zoom de 100–400%.
+   Arraste com botão direito, ou ative Mover para arrastar com botão esquerdo.
+   O percentual retorna ao enquadramento padrão. A câmera do mestre é privada;
+   Enviar visão atualiza apenas a câmera do mapa correspondente.
+3. Com grade calibrada e ativa, o projetor fica em 100% e o comando de enviar
+   zoom é desabilitado. Assim a ampliação de exploração não altera a escala
+   real de miniaturas. Recalibre se mudar a projeção física.
+4. Em Névoa / escala → Locais, posicione destinos; em Rotas, ligue dois
+   marcadores por linha tracejada. A rota começa privada e só aparece
+   publicamente se ela e seus dois extremos estiverem revelados. A névoa
+   cobre a parte visual ainda não explorada. Salvar locais ou rotas grava
+   a geometria na cena. Remover um local remove rotas ligadas a ele.
+   Não há algoritmo de percurso em estradas: segmentos são intencionais.
+5. Escolha Corte direto, Escurecer ou Cortina no cadastro (padrão salvo)
+   ou no menu Telas (substituição para a publicação corrente). O efeito é
+   de 720 ms, sem duplicar vídeos, com saída/entrada pelo preto. A última
+   publicação prevalece, e a preferência de movimento reduzido opta por corte.
+6. Vincule música, som ambiente e efeitos favoritos a uma cena. Clique
+   Mixer: painel lateral flutuante, não modal, com volume geral, três
+   volumes independentes, mute por grupo, botão Parar tudo e disparo de
+   efeitos rápidos. Os loops tocam simultaneamente e as vinhetas de entrada
+   e saída usam um canal separado, controlado pelo volume de efeitos.
+   O efeito manual substitui outro efeito manual; os loops nunca são
+   interrompidos ao disparar um efeito. Som apenas no notebook.
+7. Os volumes e câmera pública persistem no navegador por sessão; câmera
+   privada reinicia ao trocar cena. Hierarquia, rotas, marcadores e presets
+   de áudio/transição persistem no cadastro SQLite. O backup do navegador
+   continua separado. Nenhuma faixa comercial é adicionada.
+8. HUD, inventário, comércio e combate permanecem intactos. Ampliar palco
+   continua disponível em Cena e Mapa. Controles de câmera não aparecem
+   em TV/projetor. As telas públicas continuam sem interface do mestre.
+
+### Testes P1
+`scripts/check_scene_p1.py` testa no Chromium uma campanha descartável em
+1280×720: zoom privado e publicação, arraste, bloqueio da escala calibrada,
+rotas secretas e reveladas, névoa, três canais HTMLAudioElement simultâneos,
+mute e parada, navegação hierárquica, transições fade/cortina. O script
+gera apenas uma faixa WAV silenciosa de teste. Nunca execute numa base real.
+A revisão visual é feita com telas reais do Chromium e os testes
+`check_scene_stage.py` e `check_hud_ui.py` verificam a regressão dos fluxos P0.
+Ainda é necessário medir desempenho real no computador e projetor do usuário.
