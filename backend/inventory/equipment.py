@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
+from backend.inventory.capacity import ensure_space
 from backend.director.live import HEADERS, ROOT, local_only, master, reply
 from backend.world.sandbox import BASE, Identifier, Short, ResolvedAction, actor, world, qty, checked_uuid, previous_event, append_event
 
@@ -100,6 +101,7 @@ def create(request: Request,wid: str,body: CreateEquipment):
             definition=Equipment.model_validate(body.model_dump(include=set(Equipment.model_fields)))
             conn.execute(text('INSERT INTO world_items VALUES (:w,:i,:n)'),params)
             conn.execute(text('INSERT INTO world_equipment VALUES (:w,:i,:d)'),{**params,'d':definition.model_dump_json()})
+            ensure_space(conn,wid,body.owner_id,{iid:1})
             conn.execute(text('INSERT INTO world_inventory VALUES (:w,:a,:i,1)'),params)
             return reply(append_event(conn,wid,body.request_id,{'kind':'equipment_create','request':proposed,'result':{'item_id':iid}}, {body.owner_id:f'{owner.name} recebeu {body.name}.'}),201)
     except SQLAlchemyError:
@@ -150,3 +152,4 @@ def create_ability(request: Request,wid: str,body: CreateAbility):
             return reply(append_event(conn,wid,body.request_id,{'kind':'ability_create','request':proposed,'result':{'ability_id':aid}},{}),201)
     except SQLAlchemyError:
         raise HTTPException(503,'Database unavailable; retry with same request id') from None
+

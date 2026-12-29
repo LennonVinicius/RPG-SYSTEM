@@ -5,6 +5,7 @@ from uuid import UUID, uuid5
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
+from backend.inventory.capacity import ensure_tradeable
 from backend.world.sandbox import Identifier, MAX_QUANTITY, actor, item_name, move_stock, append_event
 
 
@@ -63,6 +64,7 @@ def resolve_effect(conn,wid,action_id,o,success):
         try:
             with conn.begin_nested():
                 if o.kind=='purchase':
+                    ensure_tradeable(conn,wid,o.item_id)
                     move_stock(conn,wid,o.actor_id,o.counterparty_id,'coin',o.quantity*o.unit_price)
                     move_stock(conn,wid,o.counterparty_id,o.actor_id,o.item_id,o.quantity)
                 else:
@@ -96,3 +98,4 @@ def resolve_effect(conn,wid,action_id,o,success):
         observers={o.actor_id}
     append_event(conn,wid,rid,event,{aid:description for aid in observers})
     return result
+
