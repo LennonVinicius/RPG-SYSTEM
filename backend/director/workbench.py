@@ -192,3 +192,65 @@ async def lighting(request: Request):
             connection.close()
     await run_in_threadpool(apply)
     return reply({"status": "applied"})
+
+# Imported visual media is stored outside the JSON workbench and served only
+# on loopback via an unguessable capability. Browser Range support is required
+# for looping and seeking without loading the whole video into memory.
+MAX_VIDEO = 64 * 1024 * 1024
+MAX_VIDEO_TOTAL = 512 * 1024 * 1024
+
+
+def video_directory(request):
+    db = request.app.state.settings.database
+    return db.parent / (db.name + ".videos")
+
+
+@router.post(BASE + "/video", status_code=201)
+async def upload_video(request: Request):
+    from uuid import uuid4
+    local_only(request)
+    with request.app.state.engine.connect() as conn:
+        master(conn, request)
+    directory = video_directory(request)
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    vid = uuid4().hex
+    temp = directory / (vid + ".partial")
+    size = 0
+    header = bytearray()
+    try:
+        with temp.open("xb") as f:
+            async for chunk in request.stream():
+                size += len(chunk)
+                if size > MAX_VIDEO:
+                    raise HTTPException(413, "Vídeo deve ter até 64 MB")
+                if len(header) < 16:
+                    header.extend(chunk[:16-len(header)])
+                f.write(chunk)
+        if header[:4] == b"\x1a\x45\xdf\xa3":
+            ext = "webm"
+        elif header[4:8] == b"ftyp":
+            ext = "mp4"
+        else:
+            raise HTTPException(422, "Use um vídeo MP4 ou WebM")
+        total = sum(p.stat().st_size for p in directory.iterdir() if p.suffix in (".mp4", ".webm"))
+        if total + size > MAX_VIDEO_TOTAL:
+            raise HTTPException(413, "Biblioteca de vídeos cheia (512 MB)")
+        name = vid + "." + ext
+        temp.replace(directory / name)
+        return reply({"url": BASE + "/video/" + name, "size": size}, 201)
+    finally:
+        temp.unlink(missing_ok=True)
+
+
+@router.get(BASE + "/video/{name}")
+def get_video(request: Request, name: str):
+    import re
+    from fastapi.responses import FileResponse
+    local_only(request)
+    if not re.fullmatch(r"[a-f0-9]{32}\.(webm|mp4)", name):
+        raise HTTPException(404, "Vídeo não encontrado")
+    path = video_directory(request) / name
+    if not path.is_file():
+        raise HTTPException(404, "Vídeo não encontrado")
+    return FileResponse(path, media_type="video/" + name.rsplit(".", 1)[-1],
+                        headers={**HEADERS, "X-Content-Type-Options": "nosniff"})

@@ -91,3 +91,30 @@ def test_lighting_requires_master_and_explicit_private_address(tmp_path, monkeyp
         assert c.post(PATH+"/lighting",headers=h,json=payload).json()=={"status":"applied"}
         assert sent["host"]=="192.168.1.20" and sent["path"]=="/json/state"
         assert sent["body"]["seg"][0]["col"]==[[188,120,55]]
+
+
+def test_local_video_capability_and_range(tmp_path, monkeypatch):
+    from backend.director import workbench
+    settings=Settings(tmp_path/"video.sqlite")
+    upgrade_database(settings)
+    # Container identification is not a codec/decoding check.
+    content=b"\x1a\x45\xdf\xa3"+b"\0"*80
+    with client(settings) as c:
+        keys=c.post(BASE+"/sessions",json={}).json()
+        h={"Authorization":"Bearer "+keys["master_token"]}
+        v={"Authorization":"Bearer "+keys["viewers"]["projector"]}
+        assert c.post(PATH+"/video",content=content).status_code==401
+        assert c.post(PATH+"/video",headers=v,content=content).status_code==401
+        assert c.post(PATH+"/video",headers=h,content=b"bad video").status_code==422
+        monkeypatch.setattr(workbench,"MAX_VIDEO",32)
+        assert c.post(PATH+"/video",headers=h,content=content).status_code==413
+        monkeypatch.setattr(workbench,"MAX_VIDEO",1024)
+        response=c.post(PATH+"/video",headers=h,content=content)
+        assert response.status_code==201,response.text
+        url=response.json()["url"]
+        assert c.get(url).content==content
+        assert c.get(url,headers={"Origin":"https://other.invalid"}).status_code==403
+        partial=c.get(url,headers={"Range":"bytes=0-3"})
+        assert partial.status_code==206 and partial.content==content[:4]
+        assert c.get(PATH+"/video/"+"a"*32+".mp4").status_code==404
+        assert not list((tmp_path/"video.sqlite.videos").glob("*.partial"))

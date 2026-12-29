@@ -53,3 +53,12 @@ Não é necessário manter o servidor Node ligado durante a sessão. A API, aute
 ### Atualização do caderno de campanha
 
 Veja [matriz sem spoilers e comandos de atualização](docs/development/biblia-integration.md). A migração 0035 acrescenta o armazenamento privado do caderno e da biblioteca de áudio, mantendo as partidas anteriores.
+
+### Palco cinematográfico e mapa físico
+
+Leia o [estudo de referência e guia de operação](docs/development/scene-stage-study.md).
+No cadastro da cena, **Ambiente e saídas** aceita MP4/WebM locais e
+perfis visuais independentes. Na sessão, use **Ampliar palco**, **Atmosfera**
+e **Névoa / escala**. Os vídeos ficam na pasta adjacente ao banco
+`<nome-do-banco>.videos`, que precisa acompanhar backups. As saídas
+continuam locais e não precisam de OBS ou de outro VTT.

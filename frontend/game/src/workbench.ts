@@ -75,3 +75,9 @@ export function useWorkbench() {
   }
   return {game,change,ready,status,failure,retry:()=>ready?void save():void load()}
 }
+
+export async function uploadVideo(file:File):Promise<string>{
+ if(file.size>64*1024*1024)throw Error('Vídeo deve ter até 64 MB.')
+ const result=await (await workbenchRequest('/video',{method:'POST',body:file,headers:{'Content-Type':file.type||'application/octet-stream'}})).json()
+ return result.url as string
+}
