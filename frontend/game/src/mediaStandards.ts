@@ -4,7 +4,7 @@ export const STAGE_ASPECT=16/9
 export const STAGE_WIDTH=1920
 export const PORTRAIT_MAX_EDGE=1440
 export const STAGE_LABEL='16:9 · 1920 × 1080 recomendado'
-export function validateStageVideo(file:File):Promise<void>{
+export function validateStageVideo(file:File,freeAspect=false):Promise<void>{
  return new Promise((resolve,reject)=>{
   const video=document.createElement('video'),url=URL.createObjectURL(file)
   let finished=false
@@ -16,7 +16,7 @@ export function validateStageVideo(file:File):Promise<void>{
   video.preload='metadata'
   video.onloadedmetadata=()=>{
    const {videoWidth:w,videoHeight:h}=video
-   if(!w||!h||Math.abs(w/h-STAGE_ASPECT)/STAGE_ASPECT>.01){complete('O vídeo precisa ser horizontal 16:9. Exporte em 1920 × 1080 ou 1280 × 720.');return}
+   if(!w||!h||(!freeAspect&&Math.abs(w/h-STAGE_ASPECT)/STAGE_ASPECT>.01)){complete('O vídeo precisa ser horizontal 16:9. Exporte em 1920 × 1080 ou 1280 × 720.');return}
    complete()
   }
   video.onerror=()=>complete('Vídeo incompatível com este navegador. Use MP4 (H.264) ou WebM (VP9).')

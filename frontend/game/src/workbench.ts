@@ -81,3 +81,9 @@ export async function uploadVideo(file:File):Promise<string>{
  const result=await (await workbenchRequest('/video',{method:'POST',body:file,headers:{'Content-Type':file.type||'application/octet-stream'}})).json()
  return result.url as string
 }
+
+export type OriginalImage = {url:string;width:number;height:number;size:number}
+export async function uploadMapImage(file:File):Promise<OriginalImage>{
+ if(file.size>64*1024*1024)throw Error('Imagem deve ter até 64 MB.')
+ return (await workbenchRequest('/map-image',{method:'POST',body:file,headers:{'Content-Type':file.type||'application/octet-stream'}})).json()
+}

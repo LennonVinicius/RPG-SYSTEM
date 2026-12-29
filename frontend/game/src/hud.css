@@ -473,3 +473,26 @@
 .scene-director-frame{position:relative;aspect-ratio:16/9;width:min(100cqw,calc(100cqh * 16 / 9));isolation:isolate}
 .director-workspace .scene-director-frame .scene-cast-figure figcaption{font-size:clamp(11px,1.2vw,16px);padding:4px 9px}
 @media(min-width:768px){.director-workspace:has(.director-side-panel) .publication-event{top:auto;bottom:16px;left:16px;right:auto}}
+
+/* Local effects are anchored to the map, not the viewport. */
+.map-layer-stack{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+.map-local-layer{position:absolute;transform:translate(-50%,-50%);pointer-events:none;isolation:isolate}
+.map-local-layer>img,.map-local-layer>video{width:100%;height:100%;object-fit:contain}
+.map-local-layer>i{position:absolute;inset:0;display:block;border-radius:50%;animation:layer-pulse 2.8s ease-in-out infinite alternate}
+.layer-fire>i{background:radial-gradient(ellipse at 50% 70%,#fff9b3 0%,#ffbd34 14%,#ff611d 32%,#ed351455 48%,transparent 72%);filter:blur(2px);animation:layer-flame .72s ease-in-out infinite alternate}
+.layer-water>i{border-radius:25%;background:repeating-radial-gradient(ellipse at 50% 50%,#78e6ff55 0 3%,#256eac55 8%,transparent 15%);animation:layer-pulse 4s infinite alternate}
+.layer-portal>i{background:radial-gradient(ellipse,#0c092b 15%,#8652dbbb 42%,#d6a2ff 48%,#af6eff11 65%,transparent 72%);animation:layer-spin 9s linear infinite}
+.layer-mist>i{background:radial-gradient(ellipse,#dbe8ed99,transparent 70%);animation:layer-pulse 6s ease-in-out infinite alternate}
+.layer-light>i{background:radial-gradient(ellipse,#fff7c9cc,#ffc35344 45%,transparent 72%);animation:layer-pulse 3s infinite alternate}
+.layer-private{outline:1px dashed #edce8e}
+.map-layer-stack[data-paused=true] i{animation-play-state:paused}
+@keyframes layer-pulse{from{transform:scale(.87);opacity:.62}to{transform:scale(1.12);opacity:1}}
+@keyframes layer-flame{from{transform:scale(.88,1.05) skewX(-5deg);opacity:.75}to{transform:scale(1.08,.9) skewX(4deg);opacity:1}}
+@keyframes layer-spin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.map-local-layer i{animation:none}}
+.layer-editor{display:grid;gap:5px;width:100%;min-width:0}
+.layer-editor-row{display:flex;align-items:center;flex-wrap:wrap;gap:5px}
+.layer-editor-row label{display:flex;align-items:center;gap:5px;font-size:11px}
+.layer-editor-row input[type=number]{width:65px}
+.layer-editor-row input[type=range]{max-width:100px}
+.layer-editor-row input[type=file]{max-width:185px}

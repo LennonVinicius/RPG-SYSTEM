@@ -254,3 +254,65 @@ def get_video(request: Request, name: str):
         raise HTTPException(404, "Vídeo não encontrado")
     return FileResponse(path, media_type="video/" + name.rsplit(".", 1)[-1],
                         headers={**HEADERS, "X-Content-Type-Options": "nosniff"})
+
+# Large map originals are stored as immutable local files, never in the JSON
+# planning document or browser storage. The random URL is a loopback capability.
+MAX_MAP_IMAGE = 64 * 1024 * 1024
+MAX_MAP_IMAGE_TOTAL = 4 * 1024 * 1024 * 1024
+MAX_MAP_PIXELS = 100_000_000
+
+def map_image_directory(request):
+    db = request.app.state.settings.database
+    return db.parent / (db.name + ".maps")
+
+@router.post(BASE + "/map-image", status_code=201)
+async def upload_map_image(request: Request):
+    from uuid import uuid4
+    from PIL import Image, UnidentifiedImageError
+    local_only(request)
+    with request.app.state.engine.connect() as conn:
+        master(conn, request)
+    directory = map_image_directory(request)
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    asset = uuid4().hex
+    temporary = directory / (asset + ".partial")
+    size = 0
+    try:
+        with temporary.open("xb") as handle:
+            async for chunk in request.stream():
+                size += len(chunk)
+                if size > MAX_MAP_IMAGE:
+                    raise HTTPException(413, "Imagem deve ter até 64 MB")
+                handle.write(chunk)
+        try:
+            with Image.open(temporary) as image:
+                ext = {"PNG": "png", "JPEG": "jpg", "WEBP": "webp"}.get(image.format)
+                width, height = image.size
+                if (not ext or width < 1 or height < 1 or width > 16384 or height > 16384
+                        or width * height > MAX_MAP_PIXELS or getattr(image, "is_animated", False)):
+                    raise ValueError()
+                image.verify()
+        except (UnidentifiedImageError, OSError, ValueError, SyntaxError, Image.DecompressionBombError):
+            raise HTTPException(422, "Use PNG, JPG ou WebP estático válido (até 100 megapixels e 16384 px por lado)") from None
+        total = sum(p.stat().st_size for p in directory.iterdir() if p.suffix in (".png", ".jpg", ".webp"))
+        if total + size > MAX_MAP_IMAGE_TOTAL:
+            raise HTTPException(413, "Biblioteca de imagens cheia (4 GB)")
+        name = asset + "." + ext
+        temporary.replace(directory / name)
+        return reply({"url": BASE + "/map-image/" + name, "width": width, "height": height, "size": size}, 201)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+@router.get(BASE + "/map-image/{name}")
+def get_map_image(request: Request, name: str):
+    import re
+    from fastapi.responses import FileResponse
+    local_only(request)
+    if not re.fullmatch(r"[a-f0-9]{32}\.(png|jpg|webp)", name):
+        raise HTTPException(404, "Imagem não encontrada")
+    path = map_image_directory(request) / name
+    if not path.is_file():
+        raise HTTPException(404, "Imagem não encontrada")
+    mime = {"png": "image/png", "jpg": "image/jpeg", "webp": "image/webp"}[name.rsplit(".", 1)[1]]
+    return FileResponse(path, media_type=mime, headers={**HEADERS, "X-Content-Type-Options": "nosniff"})

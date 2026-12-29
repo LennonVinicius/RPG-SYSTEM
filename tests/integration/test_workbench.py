@@ -118,3 +118,31 @@ def test_local_video_capability_and_range(tmp_path, monkeypatch):
         assert partial.status_code==206 and partial.content==content[:4]
         assert c.get(PATH+"/video/"+"a"*32+".mp4").status_code==404
         assert not list((tmp_path/"video.sqlite.videos").glob("*.partial"))
+
+
+def test_original_map_image_retains_pixels_and_bytes(tmp_path, monkeypatch):
+    from io import BytesIO
+    from PIL import Image
+    from backend.director import workbench
+    settings=Settings(tmp_path/"map.sqlite")
+    upgrade_database(settings)
+    b=BytesIO()
+    Image.new("RGB",(4096,1024),"#216334").save(b,"PNG")
+    image=b.getvalue()
+    with client(settings) as c:
+        keys=c.post(BASE+"/sessions",json={}).json()
+        h={"Authorization":"Bearer "+keys["master_token"]}
+        v={"Authorization":"Bearer "+keys["viewers"]["projector"]}
+        assert c.post(PATH+"/map-image",content=image).status_code==401
+        assert c.post(PATH+"/map-image",headers=v,content=image).status_code==401
+        assert c.post(PATH+"/map-image",headers=h,content=b"invalid").status_code==422
+        monkeypatch.setattr(workbench,"MAX_MAP_IMAGE",32)
+        assert c.post(PATH+"/map-image",headers=h,content=image).status_code==413
+        monkeypatch.setattr(workbench,"MAX_MAP_IMAGE",1024*1024)
+        response=c.post(PATH+"/map-image",headers=h,content=image)
+        assert response.status_code==201,response.text
+        data=response.json()
+        assert (data["width"],data["height"])==(4096,1024)
+        assert c.get(data["url"]).content==image
+        assert c.get(data["url"],headers={"Origin":"https://other.invalid"}).status_code==403
+        assert not list((tmp_path/"map.sqlite.maps").glob("*.partial"))

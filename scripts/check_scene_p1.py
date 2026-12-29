@@ -80,7 +80,7 @@ with sync_playwright() as p:
     master.get_by_role('button',name='Névoa / escala').click()
     master.get_by_role('button',name='Escala física').click()
     master.get_by_role('button',name='Calibrar').click()
-    master.get_by_role('button',name='Aumentar zoom').click()
+    master.get_by_role('button',name='Visão geral').click()
     expect(master.get_by_role('button',name='Enviar visão')).to_be_disabled()
     expect(projector.locator('.tactical-image')).to_have_attribute('data-zoom','1')
     master.get_by_role('button',name='Enquadrar mapa').click()
