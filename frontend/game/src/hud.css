@@ -330,8 +330,6 @@
 .stage-fog{position:absolute;inset:0;width:100%;height:100%;image-rendering:pixelated;pointer-events:none}
 .stage-fog.paint{pointer-events:auto;cursor:crosshair;touch-action:none}
 .stage-map-preview .stage-media{position:absolute}
-@media(min-width:768px){.master-hud-v2.scenic-focus .master-workspace{grid-template-columns:158px minmax(0,1fr)!important}.master-hud-v2.scenic-focus .master-workspace:has(aside[aria-label="Cenas e mapas"] button[aria-expanded=false]){grid-template-columns:42px minmax(0,1fr)!important}}
-.master-hud-v2.scenic-focus aside[aria-label="Grupo"],.master-hud-v2.scenic-focus footer>div:not(.publication-event){display:none}
 .stage-map-tools button:disabled{opacity:.45}
 .map-pin{position:absolute;display:grid;justify-items:center;gap:3px;transform:translate(-50%,-50%);background:none;border:0;color:#fff5d4;font-size:clamp(10px,1.2cqw,17px);line-height:1.1;padding:4px;cursor:pointer}
 .map-pin:disabled{opacity:1;cursor:default;pointer-events:none}
@@ -384,5 +382,39 @@
 .mixer-flyout>header{display:flex;justify-content:space-between;align-items:center;padding:11px 15px;border-bottom:1px solid #4a5f66;background:#11232d}
 .mixer-flyout>header h2{font-family:Georgia,serif;font-weight:bold;font-size:21px}.mixer-flyout>header small{font-size:12px;color:#bfc9c8}.mixer-flyout>header button{font-size:22px;min-width:35px;height:35px;border:1px solid #52686e;border-radius:5px;background:#233b46}
 .mixer-flyout-body{padding:12px 14px}
-@media(min-width:768px){.master-hud-v2.scenic-focus:has(.map-camera-tools) .publication-event{bottom:112px}}
 @media(min-width:768px){.master-hud-v2:has(.mixer-flyout) .publication-event{left:15px;right:auto;max-width:min(390px,calc(100vw - 30px))}}
+
+/* Physical-table workspace: the artwork is the stage, the controls are a dock. */
+.master-hud-v2 .library-tabs{display:grid;grid-template-columns:1fr 1fr;gap:4px;margin-top:10px}
+.master-hud-v2 .library-tabs button[aria-pressed]{min-height:35px;padding:5px}
+.master-hud-v2 .map-scopes{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:3px;margin:0 0 10px}
+.map-scopes button{font-size:11px;min-height:29px;border:1px solid #435658;border-radius:4px;color:#c4ccca;background:#15252e}
+.map-scopes button.chosen{color:#f5d99c;background:#3b3429;border-color:#bfa16b}
+.master-hud-v2 .scene-choice{display:flex;align-items:center;gap:6px;min-height:58px}
+.master-hud-v2 .scene-choice .scene-thumb{width:58px;height:58px;flex-shrink:0;object-fit:cover}
+.master-hud-v2 .scene-choice>span{padding:5px 5px 5px 0;min-width:0}
+.master-hud-v2 .preview-toolbar{min-height:48px;position:relative;z-index:10}
+.preview-label{display:block;font-size:9px;letter-spacing:.12em;color:#b6c6c8}
+.preview-name{font:600 17px Georgia,serif;color:#f1dfbb;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.stage-tool-menu{position:relative;flex-shrink:0}
+.stage-tool-menu summary{min-height:32px;font-size:12px;padding:5px 10px}
+.stage-tool-options{position:absolute;right:0;top:calc(100% + 5px);width:165px;display:grid;gap:4px;background:#15232d;border:1px solid #62716e;padding:6px;border-radius:6px;box-shadow:0 6px 20px #0008;z-index:30}
+.master-hud-v2 .master-bottom{display:flex;align-items:center;gap:10px;padding-top:6px;min-width:0}
+.party-dock{flex:1;min-width:0}
+.master-hud-v2 .party-dock .party-hud{display:flex;gap:5px;overflow-x:auto;scrollbar-width:thin;padding-bottom:2px}
+.master-hud-v2 .party-dock .party-card{flex:1 0 108px;min-height:56px;padding:5px;gap:5px}
+.master-hud-v2 .party-dock .party-card .hud-portrait{width:32px;height:42px}
+.master-hud-v2 .party-dock .party-info strong{font-size:12px}
+.master-hud-v2 .party-dock .party-info>div:first-child span{font-size:11px}
+.master-hud-v2 .action-dock{flex:0 0 auto}
+.master-hud-v2 .hud-commandbar{grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}
+.master-hud-v2 .hud-commandbar button{min-height:42px;padding:0 10px;font-size:13px;white-space:nowrap}
+@media(min-width:768px){
+ .master-hud-v2 .master-workspace{grid-template-columns:220px minmax(0,1fr)}
+ .master-hud-v2 .master-workspace:has([aria-label="Expandir cenas"]){grid-template-columns:44px minmax(0,1fr)}
+ .master-hud-v2 .master-deck{max-height:43%}
+}
+@media(max-width:1100px) and (min-width:768px){.master-hud-v2 .master-workspace{grid-template-columns:190px minmax(0,1fr)}.master-hud-v2 .hud-commandbar button{padding:0 7px;font-size:12px}}
+@media(max-width:767px){.master-hud-v2 .master-bottom{display:grid}.master-hud-v2 .master-preview{min-height:360px}.master-hud-v2 .master-workspace>aside{max-height:260px;overflow:auto}.master-hud-v2 .party-dock .party-card{flex-basis:120px}}
+.output-command-label{display:grid;text-align:left;line-height:1.15;gap:3px;min-width:0}
+.output-command-label small{font-size:10px;max-width:135px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#aebfc0}

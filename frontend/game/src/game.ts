@@ -11,15 +11,20 @@ export type NpcRoutine = {start:string;end:string;sceneId:string;activity:string
 export type NpcRelation = {targetId:string;kind:string;trust:number;notes:string}
 export type NpcGoal = {title:string;milestones:{eventId:string;label:string}[];shareWithActor:boolean}
 export type SceneEnvironment = { backgroundTrack?:string; ambientTrack?:string; effectTracks?:string[]; transition?:SceneTransition; entryTrack?:string; exitTrack?:string; ledColor?:string; brightness?:number; npcIds?:string[]; tvVisual?:VisualProfile; mapVisual?:VisualProfile }
-export type Resource = { id: string; name: string; category: string; description: string; favorite?: boolean; background?: string; map?: string; backgroundVideo?:string; mapVideo?:string; mapPins?:MapPin[]; mapRoutes?:MapRoute[]; parentSceneId?:string; art?:string; code?:string; fields?:Record<string,DataField>; environment?:SceneEnvironment; stock?:StockEntry[]; expressions?:{name:string;art:string}[]; audioId?:string; routines?:NpcRoutine[]; relations?:NpcRelation[]; goals?:NpcGoal[] }
+export type MapScope = "world" | "region" | "local"
+export const mapScopes:Record<MapScope,string> = {world:"Mundo",region:"Vilas e regiões",local:"Locais e interiores"}
+export const mapScopeOf=(r?:Resource):MapScope=>r?.mapScope??"local"
+export const supportsMap=(r:Resource)=>r.presentationKind!=="scene"
+export const supportsScene=(r:Resource)=>r.presentationKind!=="map"
+export type Resource = { id: string; name: string; category: string; description: string; favorite?: boolean; background?: string; map?: string; backgroundVideo?:string; mapVideo?:string; mapPins?:MapPin[]; mapRoutes?:MapRoute[]; parentSceneId?:string; mapScope?:MapScope; presentationKind?:"both"|"map"|"scene"; art?:string; code?:string; fields?:Record<string,DataField>; environment?:SceneEnvironment; stock?:StockEntry[]; expressions?:{name:string;art:string}[]; audioId?:string; routines?:NpcRoutine[]; relations?:NpcRelation[]; goals?:NpcGoal[] }
 export type Campaign = {
   id: string; name: string; description: string; system: string; cover?: string;
   archived: boolean; heroes: Hero[]; resources: Resource[];
 }
-export type Session = { id: string; campaignId: string; title: string; number: number; scene: string; savedAt: string; notes: string; ended?: boolean }
+export type Session = { id: string; campaignId: string; title: string; number: number; scene: string; mapScene?:string; savedAt: string; notes: string; ended?: boolean }
 export type Settings = { reduced: boolean; large: boolean; table: string; audio: number; mode: string; spoilers: boolean }
 export type Game = { campaigns: Campaign[]; library: Resource[]; sessions: Session[]; settings: Settings }
-export type PublicPresentation = { title: string; description: string; cover?: string; map?: string; sceneId?: string; video?:string; visual?:VisualProfile; mapPins?:MapPin[]; mapRoutes?:MapRoute[]; transition?:SceneTransition; shop?:{name:string;items:string[]}; battle?:{turn:string;round:number}; npcs?: {name:string;art?:string}[] }
+export type PublicPresentation = { title: string; description: string; cover?: string; map?: string; sceneId?: string; mapScope?:MapScope; video?:string; visual?:VisualProfile; mapPins?:MapPin[]; mapRoutes?:MapRoute[]; transition?:SceneTransition; shop?:{name:string;items:string[]}; battle?:{turn:string;round:number}; npcs?: {name:string;art?:string}[] }
 export const art = '/game/art/menu.webp'
 export const sceneArt: Record<string, {background: string; map?: string}> = { taverna: {background:'/game/art/tavern.webp',map:'/game/art/map-tavern.webp'}, floresta: {background:'/game/art/forest.webp',map:'/game/art/map-forest.webp'}, ruinas: {background:'/game/art/ruins.webp'} }
 export const genres = ['Cenas e mapas', 'NPCs', 'Heróis', 'Objetos', 'Inimigos e criaturas', 'Combates e encontros', 'Documentos', 'Itens', 'Armas', 'Equipamentos', 'Magias e proezas', 'Missões', 'Eventos', 'Sons e músicas', 'Iluminação', 'Locais e rotas', 'Companheiros', 'Facções e reputação', 'Economia e moedas', 'Negócios e propriedades', 'Atividades e coleta', 'Projetos e receitas', 'Transportes e portais', 'Regras', 'Informações da campanha']

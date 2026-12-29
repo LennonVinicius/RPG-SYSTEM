@@ -1,3 +1,4 @@
+import type {MapScope} from './game'
 import {cameraGeometry,cameraAtZoom,cameraPan,fitCamera,normalizeCamera,type Camera} from './MapCamera'
 import {StageMedia,type VisualProfile} from './SceneStage'
 import MapFog,{FOG_SIZE,fogMask,type FogBrush} from './MapFog'
@@ -12,16 +13,16 @@ const defaults:Layout={grid:true,columns:16,opacity:45,labels:true,heroes:true,s
 const clamp=(n:number,min:number,max:number)=>Math.min(max,Math.max(min,n))
 const key=(id:string,scene:string)=>'bebox-tactical-layout-'+id+'-'+scene
 const heroKey=(id:string)=>'bebox-tactical-heroes-'+id
-export function getLayout(id:string,scene:string):Layout {try{return {...defaults,...JSON.parse(localStorage.getItem(key(id,scene))??'{}')}}catch{return defaults}}
-export function saveLayout(id:string,scene:string,layout:Layout){localStorage.setItem(key(id,scene),JSON.stringify(layout))}
+export function getLayout(id:string,scene:string,scope?:MapScope):Layout {const base={...defaults,...(scope&&scope!=='local'?{grid:false,heroes:false,labels:false}:{})};try{return {...base,...JSON.parse(localStorage.getItem(key(id,scene))??'{}')}}catch{return base}}
+export function saveLayout(id:string,scene:string,layout:Layout){localStorage.setItem(key(id,scene),JSON.stringify(layout));window.dispatchEvent(new Event(key(id,scene)))}
 export function readHeroes(id:string):TableHero[]{try{return JSON.parse(localStorage.getItem(heroKey(id))??'[]')}catch{return []}}
 export function publishHeroes(id:string,heroes:TableHero[]){const value=JSON.stringify(heroes);if(localStorage.getItem(heroKey(id))!==value)localStorage.setItem(heroKey(id),value)}
-export function useTableLayout(id:string,scene:string){
- const k=key(id,scene)
- const [state,setState]=useState(()=>({k,layout:getLayout(id,scene)}))
- const layout=state.k===k?state.layout:getLayout(id,scene)
+export function useTableLayout(id:string,scene:string,scope?:MapScope){
+ const k=key(id,scene)+':'+(scope??'local')
+ const [state,setState]=useState(()=>({k,layout:getLayout(id,scene,scope)}))
+ const layout=state.k===k?state.layout:getLayout(id,scene,scope)
  const setLayout=(layout:Layout)=>setState({k,layout})
- useEffect(()=>{setLayout(getLayout(id,scene));const sync=(e:StorageEvent)=>{if(e.key===key(id,scene)||e.key===null)setLayout(getLayout(id,scene))};window.addEventListener('storage',sync);return()=>window.removeEventListener('storage',sync)},[id,scene])
+ useEffect(()=>{setLayout(getLayout(id,scene,scope));const sync=(e:StorageEvent)=>{if(e.key===key(id,scene)||e.key===null)setLayout(getLayout(id,scene,scope))};const local=()=>setLayout(getLayout(id,scene,scope));window.addEventListener(key(id,scene),local);window.addEventListener('storage',sync);return()=>{window.removeEventListener('storage',sync);window.removeEventListener(key(id,scene),local)}},[id,scene,scope])
  return [layout,(next:Layout)=>{saveLayout(id,scene,next);setLayout(next)}] as const
 }
 export function useTableHeroes(id:string){const [heroes,setHeroes]=useState(()=>readHeroes(id));useEffect(()=>{setHeroes(readHeroes(id));const sync=(e:StorageEvent)=>{if(e.key===heroKey(id)||e.key===null)setHeroes(readHeroes(id))};window.addEventListener('storage',sync);return()=>window.removeEventListener('storage',sync)},[id]);return heroes}
