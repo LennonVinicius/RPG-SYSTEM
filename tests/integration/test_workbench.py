@@ -146,3 +146,21 @@ def test_original_map_image_retains_pixels_and_bytes(tmp_path, monkeypatch):
         assert c.get(data["url"]).content==image
         assert c.get(data["url"],headers={"Origin":"https://other.invalid"}).status_code==403
         assert not list((tmp_path/"map.sqlite.maps").glob("*.partial"))
+
+
+def test_compositions_persist_and_validate(tmp_path):
+    settings=Settings(tmp_path/"stage.sqlite")
+    upgrade_database(settings)
+    with client(settings) as c:
+        keys=c.post(BASE+"/sessions",json={}).json()
+        h={"Authorization":"Bearer "+keys["master_token"]}
+        element={"id":"element-1","sourceId":"npc","x":35.5,"y":60,"size":12,"rotation":45,"visible":True}
+        game=sample()
+        game["campaigns"][0]["resources"][0]["mapElements"]=[element]
+        game["sessions"].append({"id":"session","campaignId":"campaign","title":"Session","number":1,"scene":"scene","savedAt":"","notes":"","elementsByStage":{"scene:scene":[element]}})
+        assert c.put(PATH,headers=h,json={"revision":0,"game":game}).status_code==200
+        assert c.get(PATH,headers=h).json()["game"]==game
+        game["sessions"][0]["elementsByStage"]["scene:scene"]=[element|{"size":999}]
+        assert c.put(PATH,headers=h,json={"revision":1,"game":game}).status_code==422
+        game["sessions"][0]["elementsByStage"]["scene:scene"]=[element,element]
+        assert c.put(PATH,headers=h,json={"revision":1,"game":game}).status_code==422

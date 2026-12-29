@@ -502,3 +502,31 @@
 .uvtt-overlay .map-pin-placement{pointer-events:auto}
 .uvtt-portal{position:absolute;transform:translate(-50%,-50%);pointer-events:auto;border:1px solid #e4c88a;border-radius:4px;background:#172630;color:#f5e7c5;font-size:16px;width:26px;height:26px;line-height:24px;text-align:center;z-index:3}
 .uvtt-portal.open{border-color:#76cf9a;color:#76cf9a}
+
+/* Composition editor: hidden unless the master opens Elementos. */
+.stage-elements{position:absolute;inset:0;pointer-events:none}
+.stage-elements.scene-elements{z-index:3}
+.stage-elements.editing-elements{pointer-events:auto}
+.stage-elements.drag-over{outline:2px dashed #d6bd81;outline-offset:-3px;background:#d6bd8112}
+.stage-element{position:absolute;display:grid;place-items:center;aspect-ratio:1;border:0;padding:0;background:transparent;pointer-events:none}
+.scene-elements .stage-element{aspect-ratio:2/3}
+.stage-element img{width:100%;height:100%;object-fit:contain;pointer-events:none;user-select:none;filter:drop-shadow(0 3px 4px #0008)}
+.editing-elements .stage-element{pointer-events:auto;cursor:grab;touch-action:none}
+.editing-elements .stage-element:active{cursor:grabbing}
+.selected-element{outline:2px solid #eed498;outline-offset:2px;border-radius:3px}
+.hidden-element{outline:1px dashed #f2d9a5}
+.element-placeholder{display:grid;place-items:center;width:100%;aspect-ratio:1;border:1px solid #d5bf8a;border-radius:50%;background:#243742;color:#f4e2bd;font-size:clamp(8px,1.4vw,18px)}
+.element-panel{display:flex;flex-direction:column;gap:7px;min-height:0;overflow:auto}
+.element-hint{font-size:11px;color:#b5c3c5}
+.element-library{display:grid;gap:5px;overflow:auto;min-height:70px;flex:1}
+.element-card{display:grid;grid-template-columns:42px minmax(0,1fr) auto;align-items:center;gap:7px;padding:5px;border:1px solid #65757955;border-radius:5px;background:#213842;cursor:grab}
+.element-card img{width:42px;height:42px;object-fit:contain}
+.element-card strong,.element-card small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.element-card strong{font-size:12px}.element-card small{font-size:10px;color:#aabec2}
+.element-card button{padding:4px 9px;min-height:32px}
+.element-inspector{display:grid;gap:5px;border-top:1px solid #65757966;padding-top:7px}
+.element-inspector label{display:grid;gap:3px;font-size:11px;color:#c7d5d5}
+.element-inspector input{width:100%;accent-color:#e4c88a}
+.element-selected-name{font-size:12px;color:#f6dfab}
+.element-inspector-buttons,.element-actions{display:flex;gap:4px;flex-wrap:wrap}
+.element-inspector-buttons button,.element-actions button{flex:1;padding:5px 7px;font-size:11px;min-height:30px}

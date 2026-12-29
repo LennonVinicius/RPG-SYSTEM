@@ -44,11 +44,40 @@ def validate(data):
             ids.add(item["id"])
         return ids
 
+    def stage_elements(items):
+        if not isinstance(items, list) or len(items) > 60:
+            raise HTTPException(422, "Composição inválida ou acima de 60 elementos")
+        ids = set()
+        for item in items:
+            if (not isinstance(item, dict) or any(not isinstance(item.get(k), str) or not 0 < len(item[k]) <= 160 for k in ("id", "sourceId"))
+                    or item["id"] in ids or type(item.get("visible")) is not bool):
+                raise HTTPException(422, "Elemento de composição inválido")
+            for field, low, high in (("x", 0, 100), ("y", 0, 100), ("size", .5, 70), ("rotation", 0, 360)):
+                value = item.get(field)
+                if type(value) not in (int, float) or not low <= value <= high:
+                    raise HTTPException(422, "Transformação de elemento inválida")
+            ids.add(item["id"])
+
+    for session in data["sessions"]:
+        if not isinstance(session, dict):
+            raise HTTPException(422, "Sessão inválida")
+        stages = session.get("elementsByStage", {})
+        if not isinstance(stages, dict) or len(stages) > 5000:
+            raise HTTPException(422, "Composições de sessão inválidas")
+        for key, items in stages.items():
+            if not key.startswith(("map:", "scene:")) or len(key) > 300:
+                raise HTTPException(422, "Identificador de composição inválido")
+            stage_elements(items)
+
     records(data["library"], ("id", "name", "category", "description"), 5000)
     campaigns = records(data["campaigns"], ("id", "name", "description", "system"), 100)
     records(data["sessions"], ("id", "campaignId", "title", "scene", "savedAt", "notes"), 3000)
     for camp in data["campaigns"]:
         records(camp.get("resources"), ("id", "name", "category", "description"), 5000)
+        for resource in camp["resources"]:
+            for field in ("mapElements", "sceneElements"):
+                if field in resource:
+                    stage_elements(resource[field])
         records(camp.get("heroes"), ("id", "name"), 100)
         for hero in camp["heroes"]:
             if not isinstance(hero.get("fields"), dict) or type(hero.get("current")) not in (int,float) or type(hero.get("max")) not in (int,float):
