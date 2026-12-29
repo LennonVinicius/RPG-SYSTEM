@@ -87,3 +87,8 @@ export async function uploadMapImage(file:File):Promise<OriginalImage>{
  if(file.size>64*1024*1024)throw Error('Imagem deve ter até 64 MB.')
  return (await workbenchRequest('/map-image',{method:'POST',body:file,headers:{'Content-Type':file.type||'application/octet-stream'}})).json()
 }
+
+export async function uploadUvtt(file:File):Promise<OriginalImage & {uvtt:import('./UvttMap').UvttMap}>{
+ if(file.size>90*1024*1024)throw Error('Arquivo VTT deve ter até 90 MB.')
+ return (await workbenchRequest('/uvtt',{method:'POST',body:file,headers:{'Content-Type':'application/octet-stream'}})).json()
+}

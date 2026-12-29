@@ -1,3 +1,4 @@
+import type {UvttMap} from './UvttMap'
 import type {MapPin,MapRoute,MapLayer} from './TacticalMap'
 import type {VisualProfile,SceneTransition} from './SceneStage'
 export type Hero = {
@@ -16,7 +17,7 @@ export const mapScopes:Record<MapScope,string> = {world:"Mundo",region:"Vilas e 
 export const mapScopeOf=(r?:Resource):MapScope=>r?.mapScope??"local"
 export const supportsMap=(r:Resource)=>r.presentationKind!=="scene"
 export const supportsScene=(r:Resource)=>r.presentationKind!=="map"
-export type Resource = { id: string; name: string; category: string; description: string; favorite?: boolean; background?: string; map?: string; backgroundVideo?:string; mapVideo?:string; mapPins?:MapPin[]; mapRoutes?:MapRoute[]; mapLayers?:MapLayer[]; mapDimensions?:{width:number;height:number}; mapFloor?:string; parentSceneId?:string; mapScope?:MapScope; presentationKind?:"both"|"map"|"scene"; art?:string; code?:string; fields?:Record<string,DataField>; environment?:SceneEnvironment; stock?:StockEntry[]; expressions?:{name:string;art:string}[]; audioId?:string; routines?:NpcRoutine[]; relations?:NpcRelation[]; goals?:NpcGoal[] }
+export type Resource = { id: string; name: string; category: string; description: string; favorite?: boolean; background?: string; map?: string; backgroundVideo?:string; mapVideo?:string; mapPins?:MapPin[]; mapRoutes?:MapRoute[]; mapLayers?:MapLayer[]; mapDimensions?:{width:number;height:number}; mapUvtt?:UvttMap; mapFloor?:string; parentSceneId?:string; mapScope?:MapScope; presentationKind?:"both"|"map"|"scene"; art?:string; code?:string; fields?:Record<string,DataField>; environment?:SceneEnvironment; stock?:StockEntry[]; expressions?:{name:string;art:string}[]; audioId?:string; routines?:NpcRoutine[]; relations?:NpcRelation[]; goals?:NpcGoal[] }
 export type Campaign = {
   id: string; name: string; description: string; system: string; cover?: string;
   archived: boolean; heroes: Hero[]; resources: Resource[];
@@ -26,7 +27,7 @@ export type PublicCharacter = {name:string;art?:string}
 export type Session = { id: string; campaignId: string; title: string; number: number; scene: string; mapScene?:string; castByScene?:Record<string,CastCue[]>; savedAt: string; notes: string; ended?: boolean }
 export type Settings = { reduced: boolean; large: boolean; table: string; audio: number; mode: string; spoilers: boolean }
 export type Game = { campaigns: Campaign[]; library: Resource[]; sessions: Session[]; settings: Settings }
-export type PublicPresentation = { title: string; description: string; cover?: string; map?: string; sceneId?: string; mapScope?:MapScope; video?:string; visual?:VisualProfile; mapPins?:MapPin[]; mapRoutes?:MapRoute[]; mapLayers?:MapLayer[]; mapDimensions?:{width:number;height:number}; mapFloor?:string; transition?:SceneTransition; shop?:{name:string;items:string[]}; battle?:{turn:string;round:number}; npcs?: PublicCharacter[] }
+export type PublicPresentation = { title: string; description: string; cover?: string; map?: string; sceneId?: string; mapScope?:MapScope; video?:string; visual?:VisualProfile; mapPins?:MapPin[]; mapRoutes?:MapRoute[]; mapLayers?:MapLayer[]; mapGridColumns?:number; mapLayoutId?:string; transition?:SceneTransition; shop?:{name:string;items:string[]}; battle?:{turn:string;round:number}; npcs?: PublicCharacter[] }
 export const art = '/game/art/menu.webp'
 export const sceneArt: Record<string, {background: string; map?: string}> = { taverna: {background:'/game/art/tavern.webp',map:'/game/art/map-tavern.webp'}, floresta: {background:'/game/art/forest.webp',map:'/game/art/map-forest.webp'}, ruinas: {background:'/game/art/ruins.webp'} }
 export const genres = ['Cenas e mapas', 'NPCs', 'Heróis', 'Objetos', 'Inimigos e criaturas', 'Combates e encontros', 'Documentos', 'Itens', 'Armas', 'Equipamentos', 'Magias e proezas', 'Missões', 'Eventos', 'Sons e músicas', 'Iluminação', 'Locais e rotas', 'Companheiros', 'Facções e reputação', 'Economia e moedas', 'Negócios e propriedades', 'Atividades e coleta', 'Projetos e receitas', 'Transportes e portais', 'Regras', 'Informações da campanha']

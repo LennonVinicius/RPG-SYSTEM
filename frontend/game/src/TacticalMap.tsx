@@ -1,3 +1,4 @@
+import {UvttOverlay,portalClosed,type UvttMap} from './UvttMap'
 import type {MapScope} from './game'
 import {cameraGeometry,cameraAtZoom,cameraPan,fitCamera,normalizeCamera,type Camera} from './MapCamera'
 import {MapLayers} from './MapLayers'
@@ -10,28 +11,28 @@ type Position={x:number;y:number;rotation:number}
 export type MapPin={id:string;sceneId:string;label:string;x:number;y:number;visible:boolean}
 export type MapRoute={id:string;from:string;to:string;visible:boolean}
 export type MapLayer={id:string;kind:"fire"|"water"|"portal"|"mist"|"light"|"image"|"video";x:number;y:number;width:number;height:number;opacity:number;visible:boolean;asset?:string}
-export type Layout={grid:boolean;columns:number;opacity:number;labels:boolean;heroes:boolean;size:number;positions:Record<string,Position>;fog?:string;tvVisual?:VisualProfile;mapVisual?:VisualProfile;calibration?:{widthCm:number;cellCm:number;mode?:"viewport"};layers?:MapLayer[];pins?:MapPin[];routes?:MapRoute[];publicCamera?:Camera}
+export type Layout={grid:boolean;columns:number;opacity:number;labels:boolean;heroes:boolean;size:number;positions:Record<string,Position>;fog?:string;tvVisual?:VisualProfile;mapVisual?:VisualProfile;calibration?:{widthCm:number;cellCm:number;mode?:"viewport"};layers?:MapLayer[];portalStates?:Record<string,boolean>;pins?:MapPin[];routes?:MapRoute[];publicCamera?:Camera}
 const defaults:Layout={grid:true,columns:16,opacity:45,labels:true,heroes:true,size:100,positions:{}}
 const clamp=(n:number,min:number,max:number)=>Math.min(max,Math.max(min,n))
 const key=(id:string,scene:string)=>'bebox-tactical-layout-'+id+'-'+scene
 const heroKey=(id:string)=>'bebox-tactical-heroes-'+id
-export function getLayout(id:string,scene:string,scope?:MapScope):Layout {const base={...defaults,...(scope&&scope!=='local'?{grid:false,heroes:false,labels:false}:{})};try{return {...base,...JSON.parse(localStorage.getItem(key(id,scene))??'{}')}}catch{return base}}
+export function getLayout(id:string,scene:string,scope?:MapScope,gridColumns?:number):Layout {const base={...defaults,...(gridColumns?{columns:gridColumns,grid:true,labels:true}:{}),...(!gridColumns&&scope&&scope!=='local'?{grid:false,heroes:false,labels:false}:{})};try{return {...base,...JSON.parse(localStorage.getItem(key(id,scene))??'{}')}}catch{return base}}
 export function saveLayout(id:string,scene:string,layout:Layout){localStorage.setItem(key(id,scene),JSON.stringify(layout));window.dispatchEvent(new Event(key(id,scene)))}
 export function readHeroes(id:string):TableHero[]{try{return JSON.parse(localStorage.getItem(heroKey(id))??'[]')}catch{return []}}
 export function publishHeroes(id:string,heroes:TableHero[]){const value=JSON.stringify(heroes);if(localStorage.getItem(heroKey(id))!==value)localStorage.setItem(heroKey(id),value)}
-export function useTableLayout(id:string,scene:string,scope?:MapScope){
- const k=key(id,scene)+':'+(scope??'local')
- const [state,setState]=useState(()=>({k,layout:getLayout(id,scene,scope)}))
- const layout=state.k===k?state.layout:getLayout(id,scene,scope)
+export function useTableLayout(id:string,scene:string,scope?:MapScope,gridColumns?:number){
+ const k=key(id,scene)+':'+(scope??'local')+':'+(gridColumns??'')
+ const [state,setState]=useState(()=>({k,layout:getLayout(id,scene,scope,gridColumns)}))
+ const layout=state.k===k?state.layout:getLayout(id,scene,scope,gridColumns)
  const setLayout=(layout:Layout)=>setState({k,layout})
- useEffect(()=>{setLayout(getLayout(id,scene,scope));const sync=(e:StorageEvent)=>{if(e.key===key(id,scene)||e.key===null)setLayout(getLayout(id,scene,scope))};const local=()=>setLayout(getLayout(id,scene,scope));window.addEventListener(key(id,scene),local);window.addEventListener('storage',sync);return()=>{window.removeEventListener('storage',sync);window.removeEventListener(key(id,scene),local)}},[id,scene,scope])
+ useEffect(()=>{setLayout(getLayout(id,scene,scope,gridColumns));const sync=(e:StorageEvent)=>{if(e.key===key(id,scene)||e.key===null)setLayout(getLayout(id,scene,scope,gridColumns))};const local=()=>setLayout(getLayout(id,scene,scope,gridColumns));window.addEventListener(key(id,scene),local);window.addEventListener('storage',sync);return()=>{window.removeEventListener('storage',sync);window.removeEventListener(key(id,scene),local)}},[id,scene,scope,gridColumns])
  return [layout,(next:Layout)=>{saveLayout(id,scene,next);setLayout(next)}] as const
 }
 export function useTableHeroes(id:string){const [heroes,setHeroes]=useState(()=>readHeroes(id));useEffect(()=>{setHeroes(readHeroes(id));const sync=(e:StorageEvent)=>{if(e.key===heroKey(id)||e.key===null)setHeroes(readHeroes(id))};window.addEventListener('storage',sync);return()=>window.removeEventListener('storage',sync)},[id]);return heroes}
 const corners:Position[]=[{x:20,y:12,rotation:180},{x:80,y:12,rotation:180},{x:20,y:88,rotation:0},{x:80,y:88,rotation:0}]
 const pos=(layout:Layout,id:string,index:number)=>layout.positions[id]??corners[index%4]
 function columnName(i:number){let name='';for(let n=i+1;n>0;n=Math.floor((n-1)/26))name=String.fromCharCode(65+(n-1)%26)+name;return name}
-export default function TacticalMap({src,video,profile,fallback,layout,heroes,onChange,editing=false,stageOnly=false,brush,brushSize=5,gm=false,placePin,onPin,master=false,onStrokeStart,camera,onCamera,onPublishCamera,placeLayer}:{src?:string;video?:string;profile?:VisualProfile;brush?:FogBrush;brushSize?:number;gm?:boolean;master?:boolean;camera?:Camera;onCamera?:(v:Camera)=>void;onPublishCamera?:(v:Camera)=>void;onStrokeStart?:()=>void;placePin?:(x:number,y:number)=>void;placeLayer?:(x:number,y:number)=>void;onPin?:(id:string)=>void;fallback:ReactNode;layout:Layout;heroes:TableHero[];onChange?:(next:Layout)=>void;editing?:boolean;stageOnly?:boolean}){
+export default function TacticalMap({src,video,profile,fallback,layout,heroes,onChange,editing=false,stageOnly=false,brush,brushSize=5,gm=false,placePin,onPin,master=false,onStrokeStart,camera,onCamera,onPublishCamera,placeLayer,uvtt,uvttMode,onRegion,previewFog}:{src?:string;video?:string;profile?:VisualProfile;brush?:FogBrush;brushSize?:number;gm?:boolean;master?:boolean;camera?:Camera;onCamera?:(v:Camera)=>void;onPublishCamera?:(v:Camera)=>void;onStrokeStart?:()=>void;uvtt?:UvttMap;uvttMode?:"doors"|"room";previewFog?:string;onRegion?:(x:number,y:number)=>void;placePin?:(x:number,y:number)=>void;placeLayer?:(x:number,y:number)=>void;onPin?:(id:string)=>void;fallback:ReactNode;layout:Layout;heroes:TableHero[];onChange?:(next:Layout)=>void;editing?:boolean;stageOnly?:boolean}){
  const frame=useRef<HTMLDivElement>(null),drag=useRef<{id:string;offsetX:number;offsetY:number}|null>(null)
  const [overview,setOverview]=useState(false),[pan,setPan]=useState(false),panStart=useRef<{x:number;y:number;camera:Camera}|null>(null)
  const [bounds,setBounds]=useState({w:0,h:0}),[ratio,setRatio]=useState(16/9),[selected,setSelected]=useState('')
@@ -45,7 +46,7 @@ export default function TacticalMap({src,video,profile,fallback,layout,heroes,on
  // Render only labels intersecting the viewport, even on very large maps.
  const visibleRange=(count:number,offset:number,limit:number)=>{if(cell<=1)return [];const first=Math.max(0,Math.floor(-offset/cell)),last=Math.min(Math.ceil(count),Math.ceil((limit-offset)/cell)+1);return Array.from({length:Math.max(0,last-first)},(_,i)=>first+i)}
  const columns=visibleRange(layout.columns,left,bounds.w),rows=visibleRange(height/cell,top,bounds.h)
- const canNavigate=!!onCamera&&!editing&&!brush&&!placePin&&!placeLayer
+ const canNavigate=!!onCamera&&!editing&&!brush&&!placePin&&!placeLayer&&!uvttMode
  useEffect(()=>{if(!canNavigate)setPan(false)},[canNavigate])
  useEffect(()=>{if(!fixed)setOverview(false)},[fixed])
  useEffect(()=>{const el=frame.current;if(!el||!canNavigate||fixed)return;const wheel=(e:WheelEvent)=>{e.preventDefault();const b=el.getBoundingClientRect();onCamera?.(cameraAtZoom(bounds,ratio,view,view.zoom*Math.exp(-e.deltaY*.0015),{x:e.clientX-b.left,y:e.clientY-b.top}))};el.addEventListener('wheel',wheel,{passive:false});return()=>el.removeEventListener('wheel',wheel)},[canNavigate,fixed,bounds,ratio,view.zoom,view.x,view.y,onCamera])
@@ -69,7 +70,8 @@ export default function TacticalMap({src,video,profile,fallback,layout,heroes,on
    </div>}
    {routes.map(({r,a,b})=>{const dx=(b.x-a.x)*width/100,dy=(b.y-a.y)*height/100;return <div key={r.id} className={'map-route'+(!r.visible?' private':'')} style={{left:a.x+'%',top:a.y+'%',width:Math.hypot(dx,dy),transform:'rotate('+Math.atan2(dy,dx)+'rad)'}}/>})}
    {visiblePins.map(p=><button type="button" key={p.id} className={'map-pin'+(!p.visible?' private':'')} style={{left:p.x+'%',top:p.y+'%'}} aria-label={p.label} disabled={!master||!onPin} onClick={()=>{if(!pan)onPin?.(p.sceneId)}}><span className="map-pin-dot"/><span className="map-pin-label">{p.label}</span></button>)}
-   {(layout.fog||brush)&&<MapFog mask={fogMask(layout.fog)} gm={gm} brush={brush} size={brushSize} onStrokeStart={onStrokeStart} onChange={fog=>patch({fog})}/>}
+   {(layout.fog||brush||previewFog)&&<MapFog mask={fogMask(previewFog??layout.fog)} gm={gm} brush={brush} size={brushSize} onStrokeStart={onStrokeStart} onChange={fog=>patch({fog})}/>}
+   {master&&gm&&uvtt&&uvttMode&&<UvttOverlay map={uvtt} states={layout.portalStates} room={uvttMode==='room'} select={onRegion} toggle={id=>{const p=uvtt.portals.find(p=>p.id===id);if(p)patch({portalStates:{...layout.portalStates,[id]:!portalClosed(p,layout.portalStates)}})}}/>}
    {overview&&fixed&&canNavigate&&<button type="button" className="map-pin-placement" aria-label="Escolher região para projetar" onClick={e=>{const b=e.currentTarget.getBoundingClientRect();onCamera?.({zoom:1,x:clamp((e.clientX-b.left)/b.width,0,1),y:clamp((e.clientY-b.top)/b.height,0,1)});setOverview(false)}}/>}
    {placeLayer&&<button type="button" className="map-pin-placement" aria-label="Posicionar camada no mapa" onClick={e=>{const b=e.currentTarget.getBoundingClientRect();placeLayer(clamp((e.clientX-b.left)/b.width*100,0,100),clamp((e.clientY-b.top)/b.height*100,0,100))}}/>}
    {placePin&&<button type="button" className="map-pin-placement" aria-label="Posicionar local no mapa" onClick={e=>{const b=e.currentTarget.getBoundingClientRect();placePin(Math.round((e.clientX-b.left)/b.width*1000)/10,Math.round((e.clientY-b.top)/b.height*1000)/10)}}/>}

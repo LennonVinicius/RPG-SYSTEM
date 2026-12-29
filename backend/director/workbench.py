@@ -316,3 +316,35 @@ def get_map_image(request: Request, name: str):
         raise HTTPException(404, "Imagem não encontrada")
     mime = {"png": "image/png", "jpg": "image/jpeg", "webp": "image/webp"}[name.rsplit(".", 1)[1]]
     return FileResponse(path, media_type=mime, headers={**HEADERS, "X-Content-Type-Options": "nosniff"})
+
+
+@router.post(BASE + "/uvtt", status_code=201)
+async def import_uvtt(request: Request):
+    from uuid import uuid4
+    from starlette.concurrency import run_in_threadpool
+    from backend.director.uvtt import MAX_INPUT, parse_uvtt
+
+    local_only(request)
+    with request.app.state.engine.connect() as conn:
+        master(conn, request)
+    raw = await bounded(request, MAX_INPUT)
+    try:
+        image, ext, width, height, geometry = await run_in_threadpool(parse_uvtt, raw)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)[:160]) from None
+    directory = map_image_directory(request)
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    total = sum(p.stat().st_size for p in directory.iterdir() if p.suffix in (".png", ".jpg", ".webp"))
+    if total + len(image) > MAX_MAP_IMAGE_TOTAL:
+        raise HTTPException(413, "Biblioteca de imagens cheia (4 GB)")
+    asset = uuid4().hex
+    name = asset + "." + ext
+    temp = directory / (asset + ".partial")
+    try:
+        with temp.open("xb") as handle:
+            handle.write(image)
+        temp.replace(directory / name)
+    finally:
+        temp.unlink(missing_ok=True)
+    return reply({"url": BASE + "/map-image/" + name, "width": width, "height": height, "size": len(image),
+                  "uvtt": {**geometry, "id": asset}}, 201)
